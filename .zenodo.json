@@ -1,0 +1,48 @@
+{
+  "title": "TabPFN versus conventional machine learning for predicting acute kidney injury after myocardial infarction: analysis code",
+  "upload_type": "software",
+  "license": "MIT",
+  "description": "Analysis code for Zeiss N, Füller D, Safi W, Sasko B, Ritter O, Patschan D, Marahrens B. Tabular Foundation Model versus Conventional Machine Learning for Predicting Acute Kidney Injury after Myocardial Infarction across Training-Set Sizes: A Multicohort and Simulation Study (European Heart Journal - Digital Health, submitted): cohort construction from four ICU databases harmonised with reprodICU, TabPFN-2.5 and comparator models, training-set size and leave-one-database-out analyses, semi-synthetic simulation and all statistical analyses. Code only; no patient data.",
+  "creators": [
+    {
+      "name": "Zeiss, Noa",
+      "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
+    },
+    {
+      "name": "Füller, David",
+      "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
+    },
+    {
+      "name": "Safi, Wajima",
+      "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
+    },
+    {
+      "name": "Sasko, Benjamin",
+      "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
+    },
+    {
+      "name": "Ritter, Oliver",
+      "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
+    },
+    {
+      "name": "Patschan, Daniel",
+      "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
+    },
+    {
+      "name": "Marahrens, Benedikt",
+      "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
+    }
+  ],
+  "keywords": [
+    "acute kidney injury",
+    "myocardial infarction",
+    "TabPFN",
+    "foundation model",
+    "machine learning",
+    "risk prediction",
+    "simulation",
+    "MIMIC",
+    "eICU"
+  ],
+  "language": "eng"
+}

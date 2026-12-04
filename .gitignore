@@ -1,0 +1,14 @@
+# Never commit data or results derived from patient data
+*.csv
+*.xlsx
+*.parquet
+*.json
+!.zenodo.json
+*.png
+*.ckpt
+results/
+figures/
+data/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
