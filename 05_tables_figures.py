@@ -209,15 +209,26 @@ t6.to_csv(RES / "table5_lodo.csv", index=False); pd.DataFrame(lodo_p).to_csv(RES
 S["lodo"] = t6.to_dict("records"); S["lodo_delong"] = lodo_p
 json.dump(S, open(RES / "summary.json", "w"), indent=1, default=float)
 
+# Figures are drawn at about their printed size (7.5 in wide, placed at 6.5 in) so that text stays legible.
+plt.rcParams.update({"font.size": 10, "axes.titlesize": 10.5, "legend.fontsize": 8.5})
+W_IN = 7.5
+
+
+def centred_bottom(fig, rows=2, hspace=0.85, wspace=0.6):
+    """Two panels on top, one panel of the same size centred below."""
+    gs = fig.add_gridspec(rows, 4, hspace=hspace, wspace=wspace)
+    return [fig.add_subplot(gs[0, 0:2]), fig.add_subplot(gs[0, 2:4]), fig.add_subplot(gs[1, 1:3])]
+
+
 # =================================================================================================================
 # Figure 1: study design
 # =================================================================================================================
-fig, ax = plt.subplots(figsize=(13, 7.2)); ax.set_xlim(0, 13); ax.set_ylim(0, 7.2); ax.axis("off")
+fig, ax = plt.subplots(figsize=(10, 7.9)); ax.set_xlim(0, 13); ax.set_ylim(0, 7.5); ax.axis("off")
 
 
-def box(x, y, w, h, text, fc, fs=10.5, bold=False):
+def box(x, y, w, h, text, fc, fs=11.5, bold=False):
     ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.06", fc=fc, ec="0.3", lw=1))
-    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fs, wrap=True,
+    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fs, linespacing=1.25,
             fontweight="bold" if bold else "normal")
 
 
@@ -226,41 +237,40 @@ def arrow(x0, y0, x1, y1):
 
 
 cb = S["cohort_b"]
-box(0.2, 6.1, 4.0, 0.8, "Cohort A\nSingle-centre MI cohort", "#E8F1F8", bold=True)
-box(4.5, 6.1, 4.0, 0.8, "Cohort B\nMI patients in four ICU databases", "#E8F1F8", bold=True)
-box(8.8, 6.1, 4.0, 0.8, "Simulation\nSemi-synthetic MI-ICU data", "#E8F1F8", bold=True)
-box(0.2, 3.7, 4.0, 2.0, f"n={a_sum['n']}; AKI {a_sum['aki']} ({a_sum['aki'] / a_sum['n']:.1%})\n"
+box(0.2, 6.4, 4.0, 0.95, "Cohort A\nSingle-centre MI cohort", "#E8F1F8", fs=11, bold=True)
+box(4.5, 6.4, 4.0, 0.95, "Cohort B\nMI in four ICU databases", "#E8F1F8", fs=11, bold=True)
+box(8.8, 6.4, 4.0, 0.95, "Simulation\nSemi-synthetic MI-ICU data", "#E8F1F8", fs=11, bold=True)
+box(0.2, 4.0, 4.0, 2.0, f"n={a_sum['n']}; AKI {a_sum['aki']} ({a_sum['aki'] / a_sum['n']:.1%})\n"
     f"{a_sum['n_features']} admission variables\n(vital signs, comorbidities,\nlaboratory values)\n"
-    "KDIGO AKI during the hospital stay", "white")
-box(4.5, 3.7, 4.0, 2.0, f"n={th(cb['n'])}; AKI {th(cb['aki'])} ({cb['prev']:.1%})\n10 predictors "
-    "from 0–24 h\nLandmark 24 h after ICU admission\nKDIGO creatinine AKI to day 7\n"
-    "MIMIC-III, MIMIC-IV, eICU-CRD | NWICU", "white")
-box(8.8, 3.7, 4.0, 2.0, "Parameters estimated on the\nCohort B training set\nn=100–10,000 × prevalence 5, 10, 20%\n"
-    "20 replicates; test sets of 20,000\nwith known true risk", "white")
-box(0.2, 1.4, 4.0, 1.9, "10× repeated 5-fold\ncross-validation\nTabPFN vs logistic regression,\nrandom forest, "
+    "KDIGO AKI during\nthe hospital stay", "white")
+box(4.5, 4.0, 4.0, 2.0, f"n={th(cb['n'])}; AKI {th(cb['aki'])} ({cb['prev']:.1%})\n10 predictors from 0–24 h\n"
+    "Landmark 24 h after\nICU admission\nKDIGO creatinine AKI to day 7\nMIMIC-III, MIMIC-IV, eICU-CRD\n"
+    "External: NWICU", "white")
+box(8.8, 4.0, 4.0, 2.0, "Parameters estimated on\nthe Cohort B training set\nn=100–10,000\nprevalence 5%, 10%, 20%\n"
+    "20 replicates per scenario\ntest sets of 20,000\nwith known true risk", "white")
+box(0.2, 1.7, 4.0, 1.9, "10× repeated 5-fold\ncross-validation\nTabPFN vs logistic regression,\nrandom forest, "
     "XGBoost\n(fixed settings)", "#FFF4E5")
-box(4.5, 1.4, 4.0, 1.9, f"Training set {th(cb['split']['train']['n'])} → evaluation {th(cb['split']['eval']['n'])}\n"
-    f"External: NWICU (n={cb['by_db']['NWICU']['n']})\nTraining subsamples n=100–5,000\n(20 each)\n"
+box(4.5, 1.7, 4.0, 1.9, f"Training set {th(cb['split']['train']['n'])} →\nevaluation set {th(cb['split']['eval']['n'])}\n"
+    f"External: NWICU (n={cb['by_db']['NWICU']['n']})\nTraining subsamples\nn=100–5,000 (20 each)\n"
     "Leave-one-database-out", "#FFF4E5")
-box(8.8, 1.4, 4.0, 1.9, "Same four models on\nevery synthetic training set\nTest: synthetic test set and\n"
+box(8.8, 1.7, 4.0, 1.9, "Same four models on\nevery synthetic training set\nTest: synthetic test set and\n"
     "real Cohort B evaluation set", "#FFF4E5")
+box(0.2, 0.1, 12.6, 1.2, "Outcomes: AUC, PR-AUC, Brier score, calibration intercept and slope,\n"
+    "sensitivity, specificity and PPV at cut-offs fixed on the training data, net benefit\n"
+    "Cohort B and simulation: spline logistic regression and tuned random forest and XGBoost;\n"
+    "TabPFN v2.5 without tuning", "#F2F2F2", fs=11)
 for x in (2.2, 6.5, 10.8):
-    arrow(x, 6.05, x, 5.75); arrow(x, 3.65, x, 3.35)
-box(0.2, 0.1, 12.6, 0.9, "Outcomes: AUC, PR-AUC, Brier score, calibration intercept and slope, sensitivity/specificity/PPV at "
-    "cut-offs fixed on training data, net benefit\nSpline logistic regression and tuned XGBoost and random forest in "
-    "Cohort B and the simulation; TabPFN v2.5 without tuning", "#F2F2F2", fs=10)
-for x in (2.2, 6.5, 10.8):
-    arrow(x, 1.35, x, 1.05)
+    arrow(x, 6.35, x, 6.05); arrow(x, 3.95, x, 3.65); arrow(x, 1.65, x, 1.35)
 plt.savefig(FIG / "figure1_study_design.png", dpi=300, bbox_inches="tight"); plt.close()
 
 # =================================================================================================================
 # Figure 2: ROC curves; Figure 3: calibration and decision curves
 # =================================================================================================================
-panels = [("a", f"Cohort A, cross-validated (n={a_sum['n']}; AKI {a_sum['aki']})", a_pred),
-          ("b", f"Cohort B evaluation set (n={th(len(ev))}; AKI {th(ev.aki.sum())})", ev),
-          ("c", f"External: NWICU (n={len(nw)}; AKI {nw.aki.sum()})", nw)]
-fig, axs = plt.subplots(1, 3, figsize=(17, 5.8))
-for ax, (letter, title, d) in zip(axs, panels):
+panels = [("a", f"Cohort A, cross-validated\nn={a_sum['n']}; AKI {a_sum['aki']}", a_pred),
+          ("b", f"Cohort B evaluation set\nn={th(len(ev))}; AKI {th(ev.aki.sum())}", ev),
+          ("c", f"External validation (NWICU)\nn={len(nw)}; AKI {nw.aki.sum()}", nw)]
+fig = plt.figure(figsize=(W_IN, 9.0))
+for ax, (letter, title, d) in zip(centred_bottom(fig), panels):
     for m in MODELS:
         fpr, tpr, _ = roc_curve(d.aki, d[m])
         r = t2[(t2.model == m) & (t2.cohort == ("A" if letter == "a" else "B"))
@@ -269,25 +279,29 @@ for ax, (letter, title, d) in zip(axs, panels):
         st = ""
         if m != "TabPFN":
             st = " " + STAR(delong(d.aki.values, d["TabPFN"].values, d[m].values)[1])
-        ax.plot(fpr, tpr, color=COLORS[m], lw=2.4 if m == "TabPFN" else 1.6, ls="-" if m == "TabPFN" else "--",
+        ax.plot(fpr, tpr, color=COLORS[m], lw=2.2 if m == "TabPFN" else 1.4, ls="-" if m == "TabPFN" else "--",
                 label=f"{MODEL_LABEL[m]}: {r.auc:.2f} ({r.auc_lo:.2f}–{r.auc_hi:.2f}){st}")
-    ax.plot([0, 1], [0, 1], ":", color="0.5")
-    ax.set_title(f"({letter}) {title}", fontsize=12, loc="left")
+    ax.plot([0, 1], [0, 1], ":", color="0.5"); ax.set_aspect("equal")
+    ax.set_title(f"({letter}) {title}", loc="left")
     ax.set_xlabel("1 − specificity"); ax.set_ylabel("Sensitivity")
-    ax.legend(title="AUC (95% CI)", fontsize=9.5, title_fontsize=10, loc="lower right")
-plt.tight_layout(); plt.savefig(FIG / "figure2_roc.png", dpi=300); plt.close()
+    ax.legend(title="AUC (95% CI)", fontsize=7.5, title_fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.2),
+              frameon=False)
+plt.savefig(FIG / "figure2_roc.png", dpi=300, bbox_inches="tight"); plt.close()
 
-fig, axs = plt.subplots(1, 3, figsize=(17, 5.8))
-for ax, (letter, title, d) in zip(axs[:2], [("a", "Calibration, Cohort B evaluation set", ev),
-                                             ("b", "Calibration, external (NWICU)", nw)]):
+fig = plt.figure(figsize=(W_IN, 9.0))
+axs = centred_bottom(fig)
+for ax, (letter, title, d) in zip(axs[:2], [("a", "Calibration\nCohort B evaluation set", ev),
+                                             ("b", "Calibration\nExternal validation (NWICU)", nw)]):
     for m in MODELS:
         o, p = calibration_curve(d.aki, d[m], n_bins=10, strategy="quantile")
         cs = cal_stats(d.aki, d[m])
-        ax.plot(p, o, marker=MARKERS[m], color=COLORS[m], lw=1.6,
-                label=f"{MODEL_LABEL[m]} (slope {cs['cal_slope']:.2f}; intercept {cs['cal_intercept']:+.2f})")
-    ax.plot([0, 0.8], [0, 0.8], ":", color="0.5"); ax.set_xlim(0, 0.8); ax.set_ylim(0, 0.8)
+        ax.plot(p, o, marker=MARKERS[m], color=COLORS[m], lw=1.4, ms=4,
+                label=f"{MODEL_LABEL[m]} ({cs['cal_slope']:.2f}; {cs['cal_intercept']:+.2f})".replace("-", "−"))
+    ax.plot([0, 0.8], [0, 0.8], ":", color="0.5"); ax.set_xlim(0, 0.8); ax.set_ylim(0, 0.8); ax.set_aspect("equal")
     ax.set_xlabel("Predicted risk"); ax.set_ylabel("Observed AKI proportion")
-    ax.set_title(f"({letter}) {title}", fontsize=12, loc="left"); ax.legend(fontsize=9, loc="upper left")
+    ax.set_title(f"({letter}) {title}", loc="left")
+    ax.legend(title="Model (slope; intercept)", fontsize=7.5, title_fontsize=8, loc="upper center",
+              bbox_to_anchor=(0.5, -0.2), frameon=False)
 PT = np.round(np.arange(0.05, 0.51, 0.01), 2)
 ax = axs[2]; y = ev.aki.values
 ax.plot(PT, [y.mean() - (1 - y.mean()) * pt / (1 - pt) for pt in PT], color="0.6", lw=1.2, label="Treat all")
@@ -295,95 +309,98 @@ ax.axhline(0, color="0.3", lw=1, label="Treat none")
 dca = {"threshold": PT}
 for m in MODELS:
     nb = [net_benefit(y, ev[m].values, pt) for pt in PT]; dca[m] = nb
-    ax.plot(PT, nb, color=COLORS[m], lw=2.4 if m == "TabPFN" else 1.6, ls="-" if m == "TabPFN" else "--",
+    ax.plot(PT, nb, color=COLORS[m], lw=2.2 if m == "TabPFN" else 1.4, ls="-" if m == "TabPFN" else "--",
             label=MODEL_LABEL[m])
 pd.DataFrame(dca).to_csv(RES / "table_dca.csv", index=False)
 S_dca = pd.DataFrame(dca).set_index("threshold").loc[[0.1, 0.2, 0.3]].round(4).to_dict("index")
 ax.set_ylim(-0.02, 0.2); ax.set_xlabel("Threshold probability"); ax.set_ylabel("Net benefit")
-ax.set_title("(c) Decision curves, Cohort B evaluation set", fontsize=12, loc="left"); ax.legend(fontsize=9.5)
-plt.tight_layout(); plt.savefig(FIG / "figure3_calibration_dca.png", dpi=300); plt.close()
+ax.set_title("(c) Decision curves\nCohort B evaluation set", loc="left"); ax.legend(fontsize=7.5, frameon=False)
+plt.savefig(FIG / "figure3_calibration_dca.png", dpi=300, bbox_inches="tight"); plt.close()
 
 # =================================================================================================================
-# Figure 4: training-set size (real data)
+# Figure 4: training-set size (real data), panels stacked so that the size axis can use the full width
 # =================================================================================================================
-fig, axs = plt.subplots(1, 3, figsize=(17, 5.4))
+fig, axs = plt.subplots(3, 1, figsize=(W_IN, 9.2))
 xs = sorted(size_all.n_train.unique())
 for ax, (key, metric, ylab, letter) in zip(axs, [("eval", "auc", "AUC", "a"), ("NWICU", "auc", "AUC", "b"),
-                                                  ("eval", "cal_slope", "Calibration slope (log scale)", "c")]):
+                                                  ("eval", "cal_slope", "Calibration slope\n(log scale)", "c")]):
     for j, m in enumerate(MODELS):
         sub = size_all[(size_all.test == key) & (size_all.model == m)]
         xx = np.array([xs.index(n) for n in sub.n_train]) + (j - 1.5) * 0.12
-        ax.scatter(xx, sub[metric], s=9, alpha=0.35, color=COLORS[m], marker=MARKERS[m])
+        ax.scatter(xx, sub[metric], s=7, alpha=0.35, color=COLORS[m], marker=MARKERS[m])
         agg = sub.groupby("n_train")[metric].agg("mean" if metric == "auc" else "median")
         ax.plot([xs.index(n) + (j - 1.5) * 0.12 for n in agg.index], agg.values, color=COLORS[m], marker=MARKERS[m],
-                lw=2.4 if m == "TabPFN" else 1.5, label=MODEL_LABEL[m])
+                ms=5, lw=2.2 if m == "TabPFN" else 1.4, label=MODEL_LABEL[m])
     ax.set_xticks(range(len(xs)))
     ax.set_xticklabels([f"{th(n)}\n({th(size_all[size_all.n_train == n].events_train.dropna().mean() if n != xs[-1] else trcv.aki.sum())})"
-                        for n in xs], fontsize=9.5)
+                        for n in xs], fontsize=9)
     ax.set_xlabel("Training patients (AKI events)"); ax.set_ylabel(ylab)
     if metric == "cal_slope":
         ax.set_yscale("log"); ax.axhline(1, ls=":", color="0.4"); ax.set_ylim(0.08, 6)
         ax.set_yticks([0.1, 0.25, 0.5, 1, 2, 4]); ax.set_yticklabels(["0.1", "0.25", "0.5", "1", "2", "4"])
         ax.minorticks_off()
-    ax.set_title(f"({letter}) " + {"a": "Discrimination, evaluation set", "b": "Discrimination, external (NWICU)",
-                                   "c": "Calibration slope, evaluation set"}[letter], fontsize=12, loc="left")
-axs[0].legend(fontsize=10, loc="lower right")
-plt.tight_layout(); plt.savefig(FIG / "figure4_training_size.png", dpi=300); plt.close()
+    ax.set_title(f"({letter}) " + {"a": "Discrimination, evaluation set", "b": "Discrimination, external validation (NWICU)",
+                                   "c": "Calibration slope, evaluation set"}[letter], loc="left")
+axs[0].legend(loc="lower right", ncol=2, frameon=False)
+plt.tight_layout(h_pad=1.2); plt.savefig(FIG / "figure4_training_size.png", dpi=300); plt.close()
 
 # =================================================================================================================
-# Figure 6: simulation
+# Figure 6: simulation (rows: prevalence; columns: AUC and rMSPE)
 # =================================================================================================================
 if sim is not None:
-    fig, axs = plt.subplots(2, 3, figsize=(17, 10), sharex=True)
+    fig, axs = plt.subplots(3, 2, figsize=(W_IN, 9.2), sharex=True)
     sx = sorted(sim.n_train.unique())
-    for c, prev in enumerate([0.05, 0.10, 0.20]):
-        for r, (metric, ylab) in enumerate([("auc", "AUC"), ("rmspe", "rMSPE vs true risk")]):
+    for r, prev in enumerate([0.05, 0.10, 0.20]):
+        for c, (metric, ylab) in enumerate([("auc", "AUC"), ("rmspe", "rMSPE vs true risk")]):
             ax = axs[r, c]
             for j, m in enumerate(MODELS):
                 sub = sim[(sim.prev == prev) & (sim.model == m)]
                 xx = np.array([sx.index(n) for n in sub.n_train]) + (j - 1.5) * 0.12
-                ax.scatter(xx, sub[metric], s=7, alpha=0.3, color=COLORS[m], marker=MARKERS[m])
+                ax.scatter(xx, sub[metric], s=5, alpha=0.3, color=COLORS[m], marker=MARKERS[m])
                 agg = sub.groupby("n_train")[metric].mean()
                 ax.plot([sx.index(n) + (j - 1.5) * 0.12 for n in agg.index], agg.values, color=COLORS[m],
-                        marker=MARKERS[m], lw=2.4 if m == "TabPFN" else 1.5, label=MODEL_LABEL[m])
+                        marker=MARKERS[m], ms=4, lw=2.2 if m == "TabPFN" else 1.4, label=MODEL_LABEL[m])
             if metric == "auc":
                 ax.axhline(sim[sim.prev == prev].oracle_auc.mean(), ls=":", color="0.3", label="True model")
             ax.set_ylabel(ylab)
-            ax.set_title(f"({'abcdef'[r * 3 + c]}) {ylab.split(' ')[0]}, prevalence {prev:.0%}", fontsize=12, loc="left")
-            if r == 1:
-                ax.set_xticks(range(len(sx))); ax.set_xticklabels([th(n) for n in sx], fontsize=9.5)
+            ax.set_title(f"({'abcdef'[r * 2 + c]}) {ylab.split(' ')[0]}, prevalence {prev:.0%}", loc="left")
+            if r == 2:
+                ax.set_xticks(range(len(sx))); ax.set_xticklabels([th(n) for n in sx], fontsize=8.5, rotation=35,
+                                                                  ha="right", rotation_mode="anchor")
                 ax.set_xlabel("Training patients")
-    axs[0, 0].legend(fontsize=9.5, loc="lower right")
-    plt.tight_layout(); plt.savefig(FIG / "figure6_simulation.png", dpi=300); plt.close()
+    axs[0, 0].legend(loc="lower right", fontsize=7.5, frameon=False)
+    plt.tight_layout(h_pad=1.0); plt.savefig(FIG / "figure6_simulation.png", dpi=300); plt.close()
 
 # =================================================================================================================
-# Figure 5: leave-one-database-out validation and synthetic-to-real transfer
+# Figure 5: leave-one-database-out validation and synthetic-to-real transfer (stacked)
 # =================================================================================================================
-fig, axs = plt.subplots(1, 2, figsize=(16, 6), gridspec_kw={"width_ratios": [1.1, 1]})
+fig, axs = plt.subplots(2, 1, figsize=(W_IN, 9.0), gridspec_kw={"height_ratios": [1.35, 1]})
 ax = axs[0]; ylabels = []
 for i, h in enumerate(DATASETS):
     for j, m in enumerate(MODELS):
         r = t6[(t6.held_out == h) & (t6.model == m)].iloc[0]; yy = i * 5 + j
         ax.errorbar(r.auc, yy, xerr=[[r.auc - r.auc_lo], [r.auc_hi - r.auc]], fmt=MARKERS[m], color=COLORS[m],
-                    ms=7, capsize=2, label=MODEL_LABEL[m] if i == 0 else None)
+                    ms=5, capsize=2, label=MODEL_LABEL[m] if i == 0 else None)
         if m != "TabPFN":
             pv = [x["p"] for x in lodo_p if x["held_out"] == h and x["comparator"] == m][0]
-            ax.text(r.auc_hi + 0.003, yy, STAR(pv), va="center", fontsize=10, color=COLORS[m])
+            ax.text(r.auc_hi + 0.003, yy, STAR(pv), va="center", fontsize=8.5, color=COLORS[m])
     ylabels.append((i * 5 + 1.5, f"{h}\n(n={th(r.n_test)}; AKI {th(r.aki_test)})"))
 ax.set_yticks([a for a, _ in ylabels]); ax.set_yticklabels([b for _, b in ylabels]); ax.invert_yaxis()
-ax.set_xlabel("AUC (95% CI); stars: DeLong test vs TabPFN"); ax.set_title("(a) Leave-one-database-out validation", fontsize=12, loc="left")
-ax.legend(fontsize=9.5, loc="lower left")
+ax.set_xlabel("AUC (95% CI); stars: DeLong test vs TabPFN")
+ax.set_title("(a) Leave-one-database-out validation (left-out database)", loc="left")
+ax.legend(loc="lower left", fontsize=8, frameon=False)
 if sim is not None:
     ax = axs[1]
     real = {m: t2[(t2.cohort == "B") & (t2.test == TESTS["eval"][0]) & (t2.model == m)].auc.iloc[0] for m in MODELS}
     for j, m in enumerate(MODELS):
         agg = sim[(sim.model == m)].groupby("n_train").auc_real.mean()
-        ax.plot(range(len(agg)), agg.values, marker=MARKERS[m], color=COLORS[m], lw=2.4 if m == "TabPFN" else 1.5,
+        ax.plot(range(len(agg)), agg.values, marker=MARKERS[m], color=COLORS[m], ms=5, lw=2.2 if m == "TabPFN" else 1.4,
                 label=f"{MODEL_LABEL[m]} (real training data: {real[m]:.3f})")
-    ax.set_xticks(range(len(sx))); ax.set_xticklabels([th(n) for n in sx], fontsize=9.5)
-    ax.set_xlabel("Synthetic training patients"); ax.set_ylabel("AUC on the real evaluation set")
-    ax.set_title("(b) Trained on synthetic, tested on real data", fontsize=12, loc="left"); ax.legend(fontsize=9.5)
-plt.tight_layout(); plt.savefig(FIG / "figure5_validation.png", dpi=300); plt.close()
+    ax.set_xticks(range(len(sx))); ax.set_xticklabels([th(n) for n in sx], fontsize=9)
+    ax.set_xlabel("Synthetic training patients"); ax.set_ylabel("AUC on the real\nevaluation set")
+    ax.set_title("(b) Trained on synthetic, tested on real data", loc="left")
+    ax.legend(fontsize=8, frameon=False)
+plt.tight_layout(h_pad=1.5); plt.savefig(FIG / "figure5_validation.png", dpi=300); plt.close()
 S["dca"] = S_dca
 json.dump(S, open(RES / "summary.json", "w"), indent=1, default=float)
 print("tables and figures written")
