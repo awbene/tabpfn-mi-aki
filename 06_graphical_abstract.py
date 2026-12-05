@@ -15,7 +15,7 @@ RES = HERE / "results"
 S = json.load(open(RES / "summary.json"))
 t4 = pd.read_csv(RES / "table4_training_size.csv")
 t2 = pd.read_csv(RES / "table2_performance.csv")
-t5 = pd.read_csv(RES / "table5_simulation.csv")
+t5 = pd.read_csv(RES / "table6_simulation.csv")
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 8})
 cm = 1 / 2.54
 fig = plt.figure(figsize=(18 * cm, 12.5 * cm))

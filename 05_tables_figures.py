@@ -162,7 +162,7 @@ for key, (lab, d) in TESTS.items():
 pd.DataFrame(sg).to_csv(RES / "supp_subgroups.csv", index=False); S["subgroups"] = sg
 
 # =================================================================================================================
-# Table 4: training-set size (real data); Table 5: simulation; Table 6: validation
+# Table 4: training-set size (real data); Table 5: leave-one-database-out validation; Table 6: simulation
 # =================================================================================================================
 full_rows = [{"n_train": len(trcv), "rep": 1, "model": m, "test": k, **cal_stats(d.aki, d[m]),
               "sens_tprev": classification(*confusion_at(d.aki.values, d[m].values, thr[m]["train_event_rate"]))["sensitivity"]}
@@ -188,7 +188,7 @@ if sim is not None:
           .assign(best=lambda x: x[["LR", "RF", "XGBoost"]].max(axis=1))
           .assign(win=lambda x: x.TabPFN > x.best).groupby(["prev", "n_train"]).win.mean())
     t5 = t5.merge(sw.rename("tabpfn_best_share").reset_index(), on=["prev", "n_train"])
-    t5.to_csv(RES / "table5_simulation.csv", index=False)
+    t5.to_csv(RES / "table6_simulation.csv", index=False)
     S["sim"] = t5.to_dict("records"); S["sim_params"] = {k: simp[k] for k in ("auc_additive_eval",
                                                                              "auc_with_interactions_eval", "interactions")}
 t6 = lodo[["held_out", "model", "n_train", "n_test", "aki_test", "auc", "prauc", "brier", "cal_intercept", "cal_slope",
@@ -205,7 +205,7 @@ for h, g in pl.groupby("held_out"):
     for m in ["LR", "RF", "XGBoost"]:
         dlt, p = delong(w.aki.values, w.TabPFN.values, w[m].values)
         lodo_p.append({"held_out": h, "comparator": m, "delta": dlt, "p": p})
-t6.to_csv(RES / "table6_lodo.csv", index=False); pd.DataFrame(lodo_p).to_csv(RES / "table6_lodo_delong.csv", index=False)
+t6.to_csv(RES / "table5_lodo.csv", index=False); pd.DataFrame(lodo_p).to_csv(RES / "table5_lodo_delong.csv", index=False)
 S["lodo"] = t6.to_dict("records"); S["lodo_delong"] = lodo_p
 json.dump(S, open(RES / "summary.json", "w"), indent=1, default=float)
 
@@ -331,7 +331,7 @@ axs[0].legend(fontsize=10, loc="lower right")
 plt.tight_layout(); plt.savefig(FIG / "figure4_training_size.png", dpi=300); plt.close()
 
 # =================================================================================================================
-# Figure 5: simulation
+# Figure 6: simulation
 # =================================================================================================================
 if sim is not None:
     fig, axs = plt.subplots(2, 3, figsize=(17, 10), sharex=True)
@@ -354,10 +354,10 @@ if sim is not None:
                 ax.set_xticks(range(len(sx))); ax.set_xticklabels([th(n) for n in sx], fontsize=9.5)
                 ax.set_xlabel("Training patients")
     axs[0, 0].legend(fontsize=9.5, loc="lower right")
-    plt.tight_layout(); plt.savefig(FIG / "figure5_simulation.png", dpi=300); plt.close()
+    plt.tight_layout(); plt.savefig(FIG / "figure6_simulation.png", dpi=300); plt.close()
 
 # =================================================================================================================
-# Figure 6: leave-one-database-out validation and synthetic-to-real transfer
+# Figure 5: leave-one-database-out validation and synthetic-to-real transfer
 # =================================================================================================================
 fig, axs = plt.subplots(1, 2, figsize=(16, 6), gridspec_kw={"width_ratios": [1.1, 1]})
 ax = axs[0]; ylabels = []
@@ -383,7 +383,7 @@ if sim is not None:
     ax.set_xticks(range(len(sx))); ax.set_xticklabels([th(n) for n in sx], fontsize=9.5)
     ax.set_xlabel("Synthetic training patients"); ax.set_ylabel("AUC on the real evaluation set")
     ax.set_title("(b) Trained on synthetic, tested on real data", fontsize=12, loc="left"); ax.legend(fontsize=9.5)
-plt.tight_layout(); plt.savefig(FIG / "figure6_validation.png", dpi=300); plt.close()
+plt.tight_layout(); plt.savefig(FIG / "figure5_validation.png", dpi=300); plt.close()
 S["dca"] = S_dca
 json.dump(S, open(RES / "summary.json", "w"), indent=1, default=float)
 print("tables and figures written")
