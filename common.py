@@ -1,17 +1,30 @@
 """
 Shared models, metrics and tests for the TabPFN / AKI-after-MI analysis.
 
-Models (identical to the comparators of the local-LLM paper; no class weighting, no resampling):
-  LR        Cohort B and simulation: prespecified logistic regression with log-transformed creatinine, BUN and
-            BUN/creatinine ratio and cubic B-splines (4 knots at quantiles) for every continuous predictor (L2, C=1).
-            Cohort A: linear logistic regression with median imputation + missing indicators, standardised.
-  XGBoost   Cohort B and simulation: tuned by randomised search (20 settings, 3-fold CV, AUC) on the training data only.
-            Cohort A: fixed settings (200 trees, depth 4, learning rate 0.1); missing values handled natively.
-  RF        Cohort B and simulation: tuned (10 settings, 3-fold CV). Cohort A: 300 trees, depth 8, median imputation.
-  TabPFN    TabPFN v2.5 (tabpfn package 6.2), default settings, no tuning; missing values handled natively.
+Primary models (no class weighting, no resampling):
+  LR        Cohort B and simulation: penalised (ridge) logistic regression with the penalty chosen by 5-fold
+            cross-validation (log loss, 20 values) and complexity scaled to the number of events: log-transformed
+            creatinine, BUN and BUN/creatinine ratio as linear terms; cubic B-splines (4 knots) for every continuous
+            predictor only when the training data contain >=10 events per spline-model parameter (55 parameters,
+            i.e. >=550 events). Cohort A: ridge logistic regression with median imputation + missing indicators,
+            penalty chosen by inner 5-fold cross-validation.
+  RF        Cohort B and simulation: tuned (randomised search, 10 settings, 3-fold CV). Cohort A: fixed settings.
+  XGBoost   Cohort B and simulation: tuned (randomised search, 20 settings, 3-fold CV). Cohort A: fixed settings
+            (native handling of missing values).
+  TabPFN    TabPFN-2.5 (tabpfn 6.2, default classifier checkpoint tabpfn-v2.5-classifier-v2.5_default.ckpt),
+            default settings, no tuning; missing values handled natively.
+Sensitivity models:
+  LR_fixed         the original specification: cubic splines for all continuous predictors with a fixed L2 penalty
+                   (C=1), irrespective of the number of events
+  RF_default       fixed settings: 500 trees, max_features sqrt, min_samples_leaf 10 (Cohort A: tuned instead)
+  XGBoost_default  fixed settings: 300 trees, depth 3, learning rate 0.05, subsample and column sample 0.8
+                   (Cohort A: tuned instead)
+  TabPFN_synthetic the TabPFN-2.5 checkpoint trained on synthetic data only (tabpfn-v2.5-classifier-v2.5_default-2.ckpt;
+                   the default checkpoint was additionally fine-tuned on real-world datasets)
 """
 import os
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -21,7 +34,7 @@ from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LogisticRegression, LogisticRegressionCV
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score, roc_curve
 from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold
 from sklearn.pipeline import make_pipeline
@@ -36,10 +49,23 @@ FEATURES = ["age", "sex", "baseline_creatinine", "admit_creatinine", "bun", "bun
             "potassium", "chloride", "bicarbonate"]
 LOG_VARS = ["baseline_creatinine", "admit_creatinine", "bun", "bun_creat_ratio"]
 MODELS = ["LR", "RF", "XGBoost", "TabPFN"]
-MODEL_LABEL = {"LR": "Logistic regression", "RF": "Random forest", "XGBoost": "XGBoost", "TabPFN": "TabPFN"}
-# Okabe-Ito palette (as in the local-LLM paper)
-COLORS = {"TabPFN": "#D55E00", "LR": "#0072B2", "XGBoost": "#CC79A7", "RF": "#555555"}
-MARKERS = {"TabPFN": "o", "LR": "s", "XGBoost": "^", "RF": "D"}
+EXTRA_MODELS = ["LR_fixed", "RF_default", "XGBoost_default", "TabPFN_synthetic"]
+ALL_MODELS = MODELS + EXTRA_MODELS
+COMPARATORS = ["LR", "RF", "XGBoost", "LR_fixed", "RF_default", "XGBoost_default"]
+MODEL_LABEL = {"LR": "Logistic regression", "RF": "Random forest", "XGBoost": "XGBoost", "TabPFN": "TabPFN",
+               "LR_fixed": "Spline LR, fixed penalty", "RF_default": "Random forest, default settings",
+               "XGBoost_default": "XGBoost, default settings", "TabPFN_synthetic": "TabPFN, synthetic-only checkpoint",
+               "LR_true": "Correctly specified LR", "RF_tuned": "Random forest, tuned",
+               "XGBoost_tuned": "XGBoost, tuned"}
+# Okabe-Ito palette
+COLORS = {"TabPFN": "#D55E00", "LR": "#0072B2", "XGBoost": "#CC79A7", "RF": "#555555", "LR_fixed": "#56B4E9",
+          "RF_default": "#999999", "XGBoost_default": "#E69F00", "TabPFN_synthetic": "#F0E442", "LR_true": "#009E73"}
+MARKERS = {"TabPFN": "o", "LR": "s", "XGBoost": "^", "RF": "D", "LR_fixed": "s", "RF_default": "D",
+           "XGBoost_default": "^", "TabPFN_synthetic": "o", "LR_true": "P"}
+EPP_SPLINE, N_SPLINE_PARAMS = 10, 55
+CS = np.logspace(-4, 2, 20)
+TABPFN_SYNTHETIC_CKPT = os.environ.get("TABPFN_SYNTHETIC_CKPT", str(Path.home() / ".cache" / "tabpfn" /
+                                                                       "tabpfn-v2.5-classifier-v2.5_default-2.ckpt"))
 TABPFN_MAX_TRAIN = int(os.environ.get("TABPFN_MAX_TRAIN", "20000"))
 DATASETS = ["MIMIC-III", "MIMIC-IV", "eICU-CRD", "NWICU"]
 
@@ -52,11 +78,41 @@ def _log_labs(X):
 
 
 def spline_lr():
+    """Original specification (now LR_fixed): splines for all continuous predictors, fixed L2 penalty (C=1)."""
     cont = [c for c in FEATURES if c != "sex"]
     return make_pipeline(FunctionTransformer(_log_labs),
                          ColumnTransformer([("spl", SplineTransformer(n_knots=4, degree=3, knots="quantile"), cont)],
                                            remainder="passthrough"),
                          StandardScaler(), LogisticRegression(max_iter=5000))
+
+
+def _cv_folds(y, k=5, seed=42):
+    return StratifiedKFold(int(max(2, min(k, np.bincount(np.asarray(y, int)).min()))), shuffle=True, random_state=seed)
+
+
+def penalised_lr(X, y, seed=42):
+    """Primary LR: ridge penalty chosen by 5-fold CV (log loss); splines only with >=10 events per spline parameter."""
+    events = int(np.bincount(np.asarray(y, int)).min())
+    use_spline = events >= EPP_SPLINE * N_SPLINE_PARAMS
+    cont = [c for c in FEATURES if c != "sex"]
+    steps = [FunctionTransformer(_log_labs)]
+    if use_spline:
+        steps.append(ColumnTransformer([("spl", SplineTransformer(n_knots=4, degree=3, knots="quantile"), cont)],
+                                       remainder="passthrough"))
+    steps += [StandardScaler(), LogisticRegressionCV(Cs=CS, cv=_cv_folds(y, 5, seed), scoring="neg_log_loss",
+                                                     max_iter=5000, n_jobs=1)]
+    m = make_pipeline(*steps).fit(X, y)
+    return m, {"spline": use_spline, "C": float(m[-1].C_[0])}
+
+
+def rf_default(seed=42):
+    return RandomForestClassifier(n_estimators=500, max_features="sqrt", min_samples_leaf=10, n_jobs=N_JOBS,
+                                  random_state=seed)
+
+
+def xgb_default(seed=42):
+    return XGBClassifier(n_estimators=300, max_depth=3, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
+                         eval_metric="logloss", n_jobs=N_JOBS, random_state=seed, verbosity=0)
 
 
 GRIDS = {"XGBoost": (lambda s: XGBClassifier(eval_metric="logloss", n_jobs=1, random_state=s, verbosity=0),
@@ -82,12 +138,14 @@ def tuned(name, X, y, seed=42):
 _TabPFN = None
 
 
-def tabpfn(seed=42):
+def tabpfn(seed=42, synthetic=False):
+    """TabPFN-2.5 default classifier (all training sets here are within its validated 50,000-row range)."""
     global _TabPFN
     if _TabPFN is None:
         from tabpfn import TabPFNClassifier
         _TabPFN = TabPFNClassifier
-    return _TabPFN(device="cuda", random_state=seed, ignore_pretraining_limits=True)
+    kw = {"model_path": TABPFN_SYNTHETIC_CKPT} if synthetic else {}
+    return _TabPFN(device="cuda", random_state=seed, **kw)
 
 
 def predict_chunked(m, X, chunk=4000):
@@ -99,22 +157,39 @@ def fit_b(name, Xtr, ytr, seed=42):
     """Fit one Cohort B / simulation model; returns (fitted model, info dict)."""
     Xtr = np.asarray(Xtr, float); ytr = np.asarray(ytr, int)
     if name == "LR":
+        return penalised_lr(Xtr, ytr, seed)
+    if name == "LR_fixed":
         return spline_lr().fit(Xtr, ytr), {}
     if name in GRIDS:
         m, bp, cv = tuned(name, Xtr, ytr, seed)
         return m, {"params": bp, "cv_auc": cv}
-    if name == "TabPFN":
+    if name == "RF_default":
+        return rf_default(seed).fit(Xtr, ytr), {}
+    if name == "XGBoost_default":
+        return xgb_default(seed).fit(Xtr, ytr), {}
+    if name in ("TabPFN", "TabPFN_synthetic"):
         if len(Xtr) > TABPFN_MAX_TRAIN:
             idx = np.random.default_rng(seed).choice(len(Xtr), TABPFN_MAX_TRAIN, replace=False)
             Xtr, ytr = Xtr[idx], ytr[idx]
-        return tabpfn(seed).fit(Xtr, ytr), {}
+        return tabpfn(seed, synthetic=name == "TabPFN_synthetic").fit(Xtr, ytr), {}
     raise ValueError(name)
 
 
-def models_a(seed=42):
-    """Cohort A (small sample): fixed settings, as in Cohort A of the local-LLM paper."""
-    return {"LR": make_pipeline(SimpleImputer(strategy="median", add_indicator=True), StandardScaler(),
-                                LogisticRegression(max_iter=5000)),
+def models_a(seed=42, y=None):
+    """Cohort A (small sample). LR: ridge, penalty by inner 5-fold CV; RF/XGBoost: fixed settings (primary) and tuned
+    by randomised search with inner 3-fold CV (sensitivity); LR_fixed: the original unpenalised-tuning LR (C=1)."""
+    imp = lambda: SimpleImputer(strategy="median", add_indicator=True)
+    rs = lambda name, est: RandomizedSearchCV(est, GRIDS[name][1], n_iter=GRIDS[name][2], scoring="roc_auc",
+                                              random_state=seed, n_jobs=N_JOBS, error_score=0.5,
+                                              cv=StratifiedKFold(3, shuffle=True, random_state=seed))
+    return {"LR": make_pipeline(imp(), StandardScaler(),
+                                LogisticRegressionCV(Cs=CS, cv=StratifiedKFold(5, shuffle=True, random_state=seed),
+                                                     scoring="neg_log_loss", max_iter=5000)),
+            "LR_fixed": make_pipeline(imp(), StandardScaler(), LogisticRegression(max_iter=5000)),
+            "RF_tuned": make_pipeline(imp(), rs("RF", RandomForestClassifier(n_jobs=1, random_state=seed))),
+            "XGBoost_tuned": rs("XGBoost", XGBClassifier(eval_metric="logloss", n_jobs=1, random_state=seed,
+                                                         verbosity=0)),
+            "TabPFN_synthetic": tabpfn(seed, synthetic=True),
             "RF": make_pipeline(SimpleImputer(strategy="median", add_indicator=True),
                                 RandomForestClassifier(n_estimators=300, max_depth=8, n_jobs=N_JOBS,
                                                        random_state=seed)),
@@ -164,6 +239,16 @@ def delong(y, p1, p2):
     s10 = np.cov(np.vstack([v10a, v10b])); s01 = np.cov(np.vstack([v01a, v01b]))
     var = (s10[0, 0] + s10[1, 1] - 2 * s10[0, 1]) / pos.sum() + (s01[0, 0] + s01[1, 1] - 2 * s01[0, 1]) / neg.sum()
     return a1 - a2, float(2 * stats.norm.sf(abs((a1 - a2) / np.sqrt(var)))) if var > 0 else 1.0
+
+
+def delong_ci(y, p, alpha=0.05):
+    """AUC with DeLong standard error and normal-approximation CI."""
+    y = np.asarray(y); p = np.asarray(p, float); x, z = p[y == 1], p[y == 0]
+    allr = stats.rankdata(np.r_[x, z]); rx = stats.rankdata(x); rz = stats.rankdata(z)
+    v10 = (allr[:len(x)] - rx) / len(z); v01 = 1 - (allr[len(x):] - rz) / len(x)
+    auc = v10.mean(); se = np.sqrt(v10.var(ddof=1) / len(x) + v01.var(ddof=1) / len(z))
+    q = stats.norm.ppf(1 - alpha / 2)
+    return auc, auc - q * se, auc + q * se
 
 
 def _logit(p):

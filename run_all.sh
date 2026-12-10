@@ -8,10 +8,12 @@ python 01_build_cohort_b.py              # Cohort B (four ICU databases), partic
 python 02_cohort_b.py main               # full training set, evaluation set, NWICU, cut-offs, seeds, subgroups
 python 02_cohort_b.py size               # training-set size (20 subsamples per size)
 python 02_cohort_b.py lodo               # leave-one-database-out validation
-python 03_simulation.py 20               # simulation, 20 replicates per scenario (resumable)
+python 02_cohort_b.py sens               # sensitivity analyses (selection, predictor sets)
+python 03_simulation.py 20 main nonlinear  # both simulations, 20 replicates per scenario (resumable)
 if [[ -n "${COHORT_A_FILE:-}" ]]; then   # Cohort A data are not public
   python 04b_cohort_a_histograms.py
   python 04_cohort_a.py
 fi
+python 07_interpretability.py            # permutation importance and partial dependence
 python 05_tables_figures.py              # tables and figures of the manuscript
 python 06_graphical_abstract.py

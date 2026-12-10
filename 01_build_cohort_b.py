@@ -145,6 +145,7 @@ for sid, g in cr.groupby("Global ICU Stay ID", sort=False):
                 "t_aki_h": float(t[post][crit[post]][0] / H) if post.any() and crit[post].any() else None}
 r = pd.DataFrame.from_dict(res, orient="index").rename_axis("Global ICU Stay ID").reset_index()
 df = d.to_pandas().merge(r, on="Global ICU Stay ID", how="inner")
+df_all = df.copy()                                            # for the sensitivity analysis (no creatinine after 24 h)
 df = df[df["n_cr_post"] > 0]
 step("after excluding stays without serum creatinine after the landmark", len(df))
 df = df[~df["aki_pre"]]
@@ -164,6 +165,53 @@ keep = ["person_id", "icu_stay_id", "dataset", "age", "sex", "baseline_creatinin
         "bun_creat_ratio", "sodium", "potassium", "chloride", "bicarbonate", "ref_creatinine", "peak_creatinine",
         "aki", "aki_stage", "t_aki_h", "n_cr_post", "icu_los", "icu_death", "hosp_death"]
 df[keep].to_csv(HERE / "data" / "cohort_b.csv", index=False)
+
+# --- reviewer revision: extra descriptors and sensitivity cohorts (cohort_b.csv itself is unchanged) ------------------
+# (a) stays excluded only because no creatinine was measured after the landmark: counted as "no AKI" in a sensitivity
+#     analysis; same remaining exclusions; one stay per patient; patients already in the main cohort are not added
+nocr = df_all[(df_all["n_cr_post"] == 0) & ~df_all["aki_pre"]]
+nocr = nocr[nocr[["baseline_creatinine", "admit_creatinine", "ref_creatinine"]].gt(0.1).all(axis=1)
+            & nocr[["baseline_creatinine", "admit_creatinine", "ref_creatinine"]].le(15).all(axis=1)]
+nocr = nocr[~nocr["Global Person ID"].isin(df["person_id"])]
+nocr = nocr.sort_values(["Global Person ID", "t_first"]).groupby("Global Person ID", as_index=False).head(1)
+nocr["sex"] = nocr["sex"].astype(str).str.lower().str.startswith("m").astype(int)
+nocr["bun_creat_ratio"] = nocr["bun"] / nocr["baseline_creatinine"]
+nocr["aki"], nocr["aki_stage"] = 0, 0
+nocr = nocr.rename(columns={"Source Dataset": "dataset", "Global ICU Stay ID": "icu_stay_id",
+                            "Global Person ID": "person_id"})
+nocr[keep].to_csv(HERE / "data" / "cohort_b_nocr.csv", index=False)
+print(f"sensitivity: {len(nocr):,} patients without creatinine after the landmark (counted as no AKI)")
+
+# (b) MI as primary diagnosis, cardiac or other surgery, creatinine sampling frequency
+stays = pd.concat([df[["person_id", "icu_stay_id"]], nocr[["person_id", "icu_stay_id"]]])
+sid = pl.Series(stays.icu_stay_id.astype(str).tolist())
+pix = (pl.read_parquet(P / "patient_information.parquet")
+       .filter(pl.col("Global ICU Stay ID").is_in(sid.implode()))
+       .select(pl.col("Global ICU Stay ID").alias("icu_stay_id"), "Admission Type", "Admission Origin", "Specialty",
+               "Admission Diagnosis (APACHE)", "Unit Type").to_pandas())
+surg = (pix["Admission Type"].astype(str).eq("Surgical")
+        | pix["Specialty"].fillna("").str.contains("Surgery")
+        | pix["Admission Diagnosis (APACHE)"].fillna("").str.startswith("Post-Operative")
+        | pix["Admission Origin"].astype(str).isin(["Operating Room", "Recovery Room"]))
+pix["surgical"] = surg.astype(int)
+pix["cardiac_surgery"] = (pix["Specialty"].fillna("").eq("Cardiac Surgery")
+                          | pix["Admission Diagnosis (APACHE)"].fillna("").str.contains(
+                              "Post-Operative - Cardiovascular")).astype(int)
+prio = (dx.filter(pl.col("icd9").str.starts_with("410") | pl.col("icd10").str.contains(r"^I2[12]"))
+        .join(pl.scan_parquet(P / "patient_information.parquet").select("Global Hospital Stay ID", "Global ICU Stay ID"),
+              on="Global Hospital Stay ID")
+        .filter(pl.col("Global ICU Stay ID_right").is_in(sid.implode()))
+        .group_by("Global ICU Stay ID_right").agg(pl.col("Diagnosis Priority").min().alias("mi_priority"))
+        .rename({"Global ICU Stay ID_right": "icu_stay_id"}).collect().to_pandas())
+ncr = (cr.assign(pre=cr["t"] <= L).groupby("Global ICU Stay ID")["pre"].agg(["sum", "size"])
+       .rename(columns={"sum": "n_cr_pre"}).reset_index().rename(columns={"Global ICU Stay ID": "icu_stay_id"}))
+ncr["n_cr_post_all"] = ncr["size"] - ncr["n_cr_pre"]
+extra = (stays.merge(pix[["icu_stay_id", "surgical", "cardiac_surgery"]], on="icu_stay_id", how="left")
+         .merge(prio, on="icu_stay_id", how="left").merge(ncr[["icu_stay_id", "n_cr_pre"]], on="icu_stay_id", how="left"))
+extra["mi_primary"] = (extra["mi_priority"] == 1).astype(int)
+extra.to_csv(HERE / "data" / "cohort_b_extra.csv", index=False)
+print(extra.merge(pd.concat([df[["person_id", "dataset"]], nocr[["person_id", "dataset"]]]), on="person_id")
+      .groupby("dataset")[["surgical", "cardiac_surgery", "mi_primary"]].mean().round(3))
 by = df.groupby("dataset")["aki"].agg(["size", "sum", "mean"])
 print(by)
 print(f"AKI after the landmark: {df.aki.sum():,} of {len(df):,} ({df.aki.mean():.1%})")
@@ -172,6 +220,11 @@ summ = {"flow": flow, "n": int(len(df)), "aki": int(df.aki.sum()), "prevalence":
         "stage": df.loc[df.aki == 1, "aki_stage"].value_counts().sort_index().to_dict(),
         "n_cr_post_median": float(df.n_cr_post.median()), "n_cr_post_iqr": df.n_cr_post.quantile([.25, .75]).tolist(),
         "t_aki_median_h": float(df.t_aki_h.median()), "nwicu_sodium_check": nw_check,
-        "missing_by_db_before_exclusion": miss_by_db.to_dict()}
+        "missing_by_db_before_exclusion": miss_by_db.to_dict(),
+        "missing_n_by_db_before_exclusion": (pi.join(feat, on="Global ICU Stay ID", how="left").to_pandas()
+                                             .groupby("Source Dataset")[FEATS[2:]].apply(lambda g: g.isna().sum())
+                                             .to_dict()),
+        "n_before_missing_exclusion_by_db": pi.to_pandas()["Source Dataset"].value_counts().to_dict(),
+        "nocr_n": int(len(nocr))}
 json.dump(summ, open(HERE / "results" / "cohort_b_flow.json", "w"), indent=2, default=str)
 print("Saved data/cohort_b.csv")

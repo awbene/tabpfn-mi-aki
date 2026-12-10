@@ -34,13 +34,14 @@ The repository contains code only; `.gitignore` excludes data, results and figur
 
 | Script | Content | Manuscript |
 |---|---|---|
-| `common.py` | Predictors, models (spline logistic regression, tuned random forest and XGBoost, TabPFN), metrics, DeLong and Suissa–Shuster tests | – |
+| `common.py` | Predictors, models (penalised logistic regression with event-scaled complexity, tuned and default random forest and XGBoost, TabPFN default and synthetic-only checkpoints), metrics, DeLong tests | – |
 | `01_build_cohort_b.py` | Cohort B: MI codes, 24-hour landmark, KDIGO creatinine AKI to day 7, exclusions, one ICU stay per patient | Methods; Suppl. Table S1 |
-| `02_cohort_b.py` | Cohort B: full training set, evaluation set and NWICU (`main`), training-set size (`size`), leave-one-database-out (`lodo`) | Tables 2–4, 6; Figures 2–4, 6a |
-| `03_simulation.py` | Simulation (ADEMP): parameters estimated on the Cohort B training set, 7 sizes × 3 prevalences × 20 replicates | Table 5; Figures 5, 6b; Suppl. Tables S6–S7 |
-| `04_cohort_a.py` | Cohort A: recoding, Table 1, repeated cross-validation, imputation sensitivity analyses | Tables 1–2; Figure 2a |
+| `02_cohort_b.py` | Cohort B: full training set, evaluation set and NWICU (`main`), training-set size (`size`), leave-one-database-out (`lodo`), sensitivity analyses (`sens`) | Tables 2–4; Figures 2–5; Suppl. Tables S8–S12 |
+| `03_simulation.py` | Simulations (ADEMP): main (7 sizes × 3 prevalences × 20 replicates, incl. correctly specified LR) and second simulation with threshold effects, heavy tails and covariate shift (`nonlinear`) | Table 5; Figures 5b, 6; Suppl. Tables S14–S17 |
+| `04_cohort_a.py` | Cohort A: recoding, Table 1, repeated cross-validation with per-repetition DeLong inference, sensitivity models | Tables 1–2; Figure 2a; Suppl. Table S8 |
 | `04b_cohort_a_histograms.py` | Cohort A histograms (visual assessment of distributions) | Suppl. Figure S1 |
-| `05_tables_figures.py` | All tables and figures | Tables 1–6; Figures 1–6 |
+| `05_tables_figures.py` | All tables and figures | Tables 1–5; Figures 1–6; Suppl. Tables and Figures S3–S4 |
+| `07_interpretability.py` | Permutation importance and partial dependence | Suppl. Figure S4 |
 | `06_graphical_abstract.py` | Graphical abstract | – |
 
 Code lists: acute MI = ICD-9-CM 410.x or ICD-10-CM I21.x/I22.x; exclusion of CKD stage 5, end-stage kidney disease or

@@ -5,9 +5,13 @@ Input file (Excel export of the study database, header in row 3; not public): en
 Validation: stratified 5-fold cross-validation repeated 10 times (different splits); each patient's prediction is
 the mean of its 10 out-of-fold predictions. With few events, a single 80/20 split (as in the local-LLM paper) would
 leave too few events for evaluation, so repeated cross-validation is used instead.
-Models: fixed settings (common.models_a): LR and RF with median imputation + missing indicators fitted within each
-training fold; XGBoost and TabPFN with native handling of missing values. Sensitivity analysis: TabPFN with median
-imputation. Cut-off: event rate of each training fold (fixed before seeing the test fold).
+Models (common.models_a): LR = ridge logistic regression with the penalty chosen by inner 5-fold CV; LR and RF with
+median imputation + missing indicators fitted within each training fold; RF and XGBoost with fixed settings; XGBoost and
+TabPFN with native handling of missing values. Sensitivity models: LR with a fixed penalty (C=1), RF and XGBoost tuned by
+randomised search with inner 3-fold CV, TabPFN synthetic-only checkpoint, TabPFN and XGBoost with median imputation.
+Inference (review): AUC, DeLong CI and paired DeLong test computed separately in each of the 10 repetitions (each patient
+predicted once per repetition); reported as mean AUC, median CI limits and median P across repetitions, with the range
+of the per-repetition AUCs. Calibration: median over repetitions. Cut-off: event rate of each training fold.
 Output: results/a_*.csv / .json
 """
 import sys
@@ -23,8 +27,8 @@ from sklearn.impute import SimpleImputer
 from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import make_pipeline
 
-from common import (MODELS, bootstrap_auc, cal_stats, classification, delong, fmt_p, models_a, suissa_shuster,
-                    tabpfn, youden_t)
+from common import (MODELS, cal_stats, classification, delong, delong_ci, fmt_p, models_a, suissa_shuster, tabpfn,
+                    youden_t)
 
 HERE = Path(__file__).resolve().parent
 RES = HERE / "results"
@@ -33,7 +37,7 @@ if not DATA:
     sys.exit("Set COHORT_A_FILE to the Cohort A Excel export (e.g. COHORT_A_FILE=/path/to/aki_mi.xlsx).")
 N_REPEATS, N_FOLDS = 10, 5
 
-# --- 1. loading and recoding (as in the October draft) -----------------------------------------------------------
+# --- 1. loading and recoding ------------------------------------------------------------------------------------
 df = pd.read_excel(DATA, header=2, engine="openpyxl")
 n_raw = len(df)
 col = df.columns.tolist()
@@ -110,7 +114,8 @@ for v in FEAT + ["death", "dialysis"]:
 pd.DataFrame(rows, columns=["Characteristic", "No AKI", "AKI", "p", "missing"]).to_csv(RES / "a_table1.csv", index=False)
 
 # --- 3. repeated cross-validation ----------------------------------------------------------------------------------
-VARIANTS = MODELS + ["TabPFN (imputed)", "XGBoost (imputed)"]
+VARIANTS = MODELS + ["LR_fixed", "RF_tuned", "XGBoost_tuned", "TabPFN_synthetic", "TabPFN (imputed)",
+                     "XGBoost (imputed)"]
 oof = {m: np.zeros((N_REPEATS, len(y))) for m in VARIANTS}
 fold_cls = {m: [] for m in VARIANTS}
 Xv = X.values.astype(float)
@@ -121,7 +126,8 @@ for r in range(N_REPEATS):
         for m in VARIANTS:
             est = (make_pipeline(SimpleImputer(strategy="median"), tabpfn(seed)) if m == "TabPFN (imputed)"
                    else make_pipeline(SimpleImputer(strategy="median"), clone(base["XGBoost"]))
-                   if m == "XGBoost (imputed)" else clone(base[m]) if m != "TabPFN" else tabpfn(seed))
+                   if m == "XGBoost (imputed)" else tabpfn(seed) if m == "TabPFN"
+                   else tabpfn(seed, synthetic=True) if m == "TabPFN_synthetic" else clone(base[m]))
             est.fit(Xv[a], y[a])
             p = est.predict_proba(Xv[b])[:, 1]
             oof[m][r, b] = p
@@ -135,11 +141,13 @@ for r in range(N_REPEATS):
 res, per_rep = [], []
 mean_p = {m: oof[m].mean(0) for m in VARIANTS}
 for m in VARIANTS:
-    auc, lo, hi = bootstrap_auc(y, mean_p[m])
+    per = [delong_ci(y, oof[m][r]) for r in range(N_REPEATS)]
+    cs = [cal_stats(y, oof[m][r]) for r in range(N_REPEATS)]
+    auc, lo, hi = np.mean([a for a, _, _ in per]), np.median([l for _, l, _ in per]), np.median([h for _, _, h in per])
     tp, fp, tn, fn = np.sum(fold_cls[m], axis=0) / N_REPEATS            # mean counts per repetition
     c = classification(*[int(round(v)) for v in (tp, fp, tn, fn)])
-    res.append({"model": m, "auc": auc, "auc_lo": lo, "auc_hi": hi, **{k: v for k, v in cal_stats(y, mean_p[m]).items()
-                                                                       if k != "auc"},
+    res.append({"model": m, "auc": auc, "auc_lo": lo, "auc_hi": hi,
+                **{k: float(np.median([c[k] for c in cs])) for k in cs[0] if k != "auc"},
                 "sens_tprev": c["sensitivity"], "spec_tprev": c["specificity"], "ppv_tprev": c["ppv"],
                 "tp": tp, "fp": fp, "tn": tn, "fn": fn,
                 "auc_rep_min": min(cal_stats(y, oof[m][r])["auc"] for r in range(N_REPEATS)),
@@ -148,10 +156,12 @@ for m in VARIANTS:
         per_rep.append({"model": m, "repeat": r, "auc": cal_stats(y, oof[m][r])["auc"]})
 res = pd.DataFrame(res)
 cmp = []
-for ref in ["LR", "RF", "XGBoost", "TabPFN (imputed)", "XGBoost (imputed)"]:
-    dlt, p = delong(y, mean_p["TabPFN"], mean_p[ref])
-    wins = int(sum(cal_stats(y, oof["TabPFN"][r])["auc"] > cal_stats(y, oof[ref][r])["auc"] for r in range(N_REPEATS)))
-    cmp.append({"comparator": ref, "delta_auc": dlt, "p_delong": p, "tabpfn_better_repeats": wins})
+for ref in [v for v in VARIANTS if v != "TabPFN"]:
+    dp = [delong(y, oof["TabPFN"][r], oof[ref][r]) for r in range(N_REPEATS)]
+    d = np.array([a for a, _ in dp])
+    cmp.append({"comparator": ref, "delta_auc": float(d.mean()), "delta_min": float(d.min()), "delta_max": float(d.max()),
+                "p_delong": float(np.median([p for _, p in dp])), "p_min": float(min(p for _, p in dp)),
+                "p_max": float(max(p for _, p in dp)), "tabpfn_better_repeats": int((d > 0).sum())})
 res.to_csv(RES / "a_performance.csv", index=False)
 pd.DataFrame(per_rep).to_csv(RES / "a_auc_by_repeat.csv", index=False)
 pd.DataFrame(cmp).to_csv(RES / "a_delong.csv", index=False)

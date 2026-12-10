@@ -24,7 +24,7 @@ b, a = S["cohort_b"], S["cohort_a"]
 ax0 = fig.add_axes([0, 0, 1, 1]); ax0.axis("off"); ax0.set_xlim(0, 18); ax0.set_ylim(0, 12.5)
 ax0.add_patch(FancyBboxPatch((0.25, 11.0), 17.5, 1.25, boxstyle="round,pad=0.05", fc="#E8F1F8", ec="0.4"))
 ax0.text(9, 11.62, "Does the tabular foundation model TabPFN predict acute kidney injury after myocardial\n"
-         "infarction better than tuned machine learning, especially with little training data?", ha="center",
+         "infarction better than conventional machine learning, especially with little training data?", ha="center",
          va="center", fontsize=9, fontweight="bold")
 for i, (title, body) in enumerate([
         ("Hospital cohort", f"{a['n']} MI patients\n{a['aki']} AKI events\n{a['n_features']} admission variables"),
@@ -44,19 +44,21 @@ for m in ["LR", "RF", "XGBoost", "TabPFN"]:
             ms=4, label=MODEL_LABEL[m])
 ax.set_xticks(range(len(sizes))); ax.set_xticklabels([f"{n:,}" for n in sizes], rotation=45, fontsize=7)
 ax.set_xlabel("Training patients (ICU databases)"); ax.set_ylabel("AUC, evaluation set")
-ax.set_title("TabPFN best at every training size", fontsize=8.5, fontweight="bold")
+ax.set_title("Mean AUC by training-set size", fontsize=8.5, fontweight="bold")
 ax.legend(fontsize=7, loc="lower right", frameon=False); ax.spines[["top", "right"]].set_visible(False)
 
-nw = t2[t2.test == "External validation (NWICU)"].set_index("model").auc
-best_sim = t5.loc[t5.groupby(["prev", "n_train"]).auc.idxmax()]
+nw = t2[(t2.test == "External validation (NWICU)") & t2.model.isin(["LR", "RF", "XGBoost", "TabPFN"])].set_index("model").auc
+sp = pd.DataFrame(S["review"]["sim_paired"]); spb = sp[sp.comparator == "best comparator"]
+szp = pd.DataFrame(S["review"]["size_paired"])
+szb = szp[(szp.test == "eval") & (szp.comparator == "best") & (szp.n_train >= 250)]
 ax0.add_patch(FancyBboxPatch((13.35, 0.3), 4.4, 10.3, boxstyle="round,pad=0.05", fc="#FFF4E5", ec="0.4"))
 ax0.text(15.55, 10.05, "Key findings", ha="center", fontsize=9, fontweight="bold")
-txt = (f"• External hospital:\n  AUC {nw['TabPFN']:.2f} vs\n  {nw.drop('TabPFN').min():.2f}–{nw.drop('TabPFN').max():.2f}\n\n"
+txt = (f"• External hospital:\n  AUC {nw['TabPFN']:.3f} vs\n  {nw.drop('TabPFN').min():.3f}–{nw.drop('TabPFN').max():.3f}\n\n"
        f"• Best in all four\n  leave-one-database-out\n  tests\n\n"
-       f"• Only model calibrated\n  with ≤500 patients\n\n"
-       f"• Best in {int((best_sim.model == 'TabPFN').sum())} of {len(best_sim)}\n  simulation scenarios\n\n"
-       f"• Hospital cohort ({a['n']}\n  patients): also best\n  and best calibrated\n\n"
-       "No tuning; runs on a\nlocal 8-GB GPU")
-ax0.text(13.6, 9.6, txt, ha="left", va="top", fontsize=7.6, linespacing=1.15)
+       f"• 250–5,000 training\n  patients: AUC +{szb['mean'].min():.3f}\n  to +{szb['mean'].max():.3f} vs best\n  comparator; not larger\n  with less data\n\n"
+       f"• Simulations: {spb['mean'].min():+.3f} to\n  {spb['mean'].max():+.3f} vs penalised\n  logistic regression\n\n"
+       f"• Hospital cohort ({a['n']}\n  patients): differences\n  not significant\n\n"
+       "Small gains; clinical\nrelevance uncertain")
+ax0.text(13.6, 9.6, txt.replace("-0", "−0"), ha="left", va="top", fontsize=7.6, linespacing=1.15)
 plt.savefig(HERE / "figures" / "graphical_abstract.png", dpi=600)
 print("saved")

@@ -18,7 +18,8 @@ from scipy import stats
 from sklearn.calibration import calibration_curve
 from sklearn.metrics import roc_curve
 
-from common import (COLORS, DATASETS, FEATURES, MARKERS, MODEL_LABEL, MODELS, bootstrap_auc, cal_stats,
+from common import (ALL_MODELS, COLORS, COMPARATORS, DATASETS, FEATURES, MARKERS, MODEL_LABEL, MODELS, bootstrap_auc,
+                    cal_stats,
                     classification, confusion_at, delong, fmt_p, net_benefit, youden_t)
 
 HERE = Path(__file__).resolve().parent
@@ -123,16 +124,18 @@ for _, r in a_perf.iterrows():
                "threshold": a_sum["aki"] / a_sum["n"], "tp": r.tp, "fp": r.fp, "tn": r.tn, "fn": r.fn,
                "sensitivity": r.sens_tprev, "specificity": r.spec_tprev, "ppv": r.ppv_tprev})
 for _, r in a_cmp.iterrows():
-    cmp_rows.append({"cohort": "A", "test": "CV", "comparator": r.comparator, "delta": r.delta_auc, "p": r.p_delong})
+    cmp_rows.append({"cohort": "A", "test": "CV", "comparator": r.comparator, "delta": r.delta_auc, "p": r.p_delong,
+                     "delta_min": r.delta_min, "delta_max": r.delta_max, "p_min": r.p_min, "p_max": r.p_max,
+                     "better_repeats": r.tabpfn_better_repeats})
 thr = info["thresholds"]
 for key, (lab, d) in TESTS.items():
     y = d.aki.values
-    for m in MODELS:
+    for m in ALL_MODELS:
         auc, lo, hi = bootstrap_auc(y, d[m].values)
         t2.append({"cohort": "B", "test": lab, "model": m, "auc": auc, "auc_lo": lo, "auc_hi": hi,
                    **{k: v for k, v in cal_stats(y, d[m].values).items() if k != "auc"}})
-        for rule, t in [("training event rate", thr[m]["train_event_rate"]),
-                        ("Youden (training data)", thr[m]["youden_train_cv"])]:
+        for rule, t in ([("training event rate", thr[m]["train_event_rate"]),
+                         ("Youden (training data)", thr[m]["youden_train_cv"])] if m in MODELS else []):
             t3.append({"cohort": "B", "test": lab, "model": m, "rule": rule, "threshold": t,
                        **classification(*confusion_at(y, d[m].values, t))})
         if m != "TabPFN":
@@ -165,8 +168,9 @@ pd.DataFrame(sg).to_csv(RES / "supp_subgroups.csv", index=False); S["subgroups"]
 # Table 4: training-set size (real data); Table 5: leave-one-database-out validation; Table 6: simulation
 # =================================================================================================================
 full_rows = [{"n_train": len(trcv), "rep": 1, "model": m, "test": k, **cal_stats(d.aki, d[m]),
-              "sens_tprev": classification(*confusion_at(d.aki.values, d[m].values, thr[m]["train_event_rate"]))["sensitivity"]}
-             for k, (lab, d) in TESTS.items() for m in MODELS]
+              "sens_tprev": classification(*confusion_at(d.aki.values, d[m].values,
+                                                         thr["TabPFN"]["train_event_rate"]))["sensitivity"]}
+             for k, (lab, d) in TESTS.items() for m in ALL_MODELS]
 size_all = pd.concat([size, pd.DataFrame(full_rows)], ignore_index=True)
 t4 = (size_all.groupby(["test", "n_train", "model"])
       .agg(auc=("auc", "mean"), auc_lo=("auc", lambda s: s.quantile(.025)), auc_hi=("auc", lambda s: s.quantile(.975)),
@@ -199,14 +203,136 @@ for (h, m), g in pl.groupby(["held_out", "model"]):
     auc, lo, hi = bootstrap_auc(g.aki.values, g.p.values, n_boot=1000)
     lodo_ci.append({"held_out": h, "model": m, "auc_lo": lo, "auc_hi": hi})
 t6 = t6.merge(pd.DataFrame(lodo_ci), on=["held_out", "model"])
+t6[~t6.model.isin(MODELS)].to_csv(RES / "supp_lodo_extra.csv", index=False)
+t6 = t6[t6.model.isin(MODELS)].reset_index(drop=True)
 lodo_p = []
 for h, g in pl.groupby("held_out"):
     w = g.pivot_table(index="person_id", columns="model", values="p").join(g.groupby("person_id").aki.first())
-    for m in ["LR", "RF", "XGBoost"]:
+    for m in [c for c in ALL_MODELS if c != "TabPFN"]:
         dlt, p = delong(w.aki.values, w.TabPFN.values, w[m].values)
         lodo_p.append({"held_out": h, "comparator": m, "delta": dlt, "p": p})
 t6.to_csv(RES / "table5_lodo.csv", index=False); pd.DataFrame(lodo_p).to_csv(RES / "table5_lodo_delong.csv", index=False)
 S["lodo"] = t6.to_dict("records"); S["lodo_delong"] = lodo_p
+
+# =================================================================================================================
+# Review analyses (supplementary tables)
+# =================================================================================================================
+RV = {}
+# (1) training-set size: paired differences TabPFN minus each comparator and minus the best comparator (post hoc)
+pw = size.pivot_table(index=["test", "n_train", "rep"], columns="model", values="auc")
+best_cmp = {(t, n): pw.loc[(t, n)][COMPARATORS].mean().idxmax() for t, n in pw.index.droplevel(2).unique()}
+pd_rows = []
+for (t, n), g in pw.groupby(level=[0, 1]):
+    for c in COMPARATORS + ["best", "TabPFN_synthetic"]:
+        cc = best_cmp[(t, n)] if c == "best" else c
+        dd = (g["TabPFN"] - g[cc]) if c != "TabPFN_synthetic" else (g["TabPFN_synthetic"] - g["TabPFN"])
+        pd_rows.append({"test": t, "n_train": n, "comparator": c, "best_is": cc if c == "best" else "",
+                        "mean": dd.mean(), "q025": dd.quantile(.025), "q975": dd.quantile(.975), "min": dd.min(),
+                        "share_pos": (dd > 0).mean(), "reps": len(dd)})
+size_paired = pd.DataFrame(pd_rows); size_paired.to_csv(RES / "supp_size_paired.csv", index=False)
+RV["size_paired"] = size_paired.to_dict("records")
+slopes = (size_all.groupby(["test", "n_train", "model"]).cal_slope.median().unstack("model"))
+slopes.to_csv(RES / "supp_size_slopes.csv"); RV["size_slopes"] = slopes.reset_index().to_dict("records")
+RV["size_auc_all"] = (size_all.groupby(["test", "n_train", "model"]).auc.mean().unstack("model")
+                      .reset_index().to_dict("records"))
+
+# (2) simulation: paired differences with Monte Carlo SE; best comparator chosen post hoc per scenario
+if sim is not None:
+    sp = sim.pivot_table(index=["prev", "n_train", "rep"], columns="model", values="auc")
+    sim_rows = []
+    for (pv, n), g in sp.groupby(level=[0, 1]):
+        bc = g[COMPARATORS].mean().idxmax()
+        for c, cc in [("best comparator", bc), ("correctly specified LR", "LR_true"), ("LR", "LR")]:
+            dd = (g["TabPFN"] - g[cc]).dropna()
+            sim_rows.append({"prev": pv, "n_train": n, "comparator": c, "best_is": cc, "mean": dd.mean(),
+                             "mcse": dd.std() / np.sqrt(len(dd)), "share_pos": (dd > 0).mean(), "reps": len(dd)})
+    sim_paired = pd.DataFrame(sim_rows); sim_paired.to_csv(RES / "supp_sim_paired.csv", index=False)
+    RV["sim_paired"] = sim_paired.to_dict("records")
+    RV["sim_slope_small"] = sim[sim.n_train <= 500].groupby("model").cal_slope.median().to_dict()
+    RV["sim_rmspe"] = sim.groupby("model").rmspe.mean().to_dict()
+nl_f = RES / "sim_nl_raw.csv"
+if nl_f.exists():
+    nl = pd.read_csv(nl_f)
+    tnl = (nl.groupby(["test", "n_train", "model"])
+           .agg(auc=("auc", "mean"), auc_mcse=("auc", lambda s: s.std() / np.sqrt(len(s))), oracle=("oracle_auc", "mean"),
+                slope=("cal_slope", "median"), rmspe=("rmspe", "mean"), intercept=("cal_intercept", "median"),
+                reps=("auc", "size")).reset_index())
+    tnl.to_csv(RES / "supp_sim_nonlinear.csv", index=False)
+    npw = nl.pivot_table(index=["test", "n_train", "rep"], columns="model", values="auc")
+    nlp = []
+    for (t, n), g in npw.groupby(level=[0, 1]):
+        bc = g[COMPARATORS].mean().idxmax(); dd = g["TabPFN"] - g[bc]
+        nlp.append({"test": t, "n_train": n, "best_is": bc, "mean": dd.mean(), "mcse": dd.std() / np.sqrt(len(dd)),
+                    "share_pos": (dd > 0).mean(), "reps": len(dd)})
+    pd.DataFrame(nlp).to_csv(RES / "supp_sim_nonlinear_paired.csv", index=False)
+    RV["sim_nl"] = tnl.to_dict("records"); RV["sim_nl_paired"] = nlp
+
+# (3) Cohort B sensitivity analyses with DeLong tests; late AKI and stage >=2 on the main predictions
+sens = pd.read_csv(RES / "b_sens.csv"); sp_ = pd.read_parquet(RES / "b_pred_sens.parquet")
+sp_rows = []
+for (an, t), g in sp_.groupby(["analysis", "test"]):
+    w = g.pivot_table(index="person_id", columns="model", values="p").join(g.groupby("person_id").aki.first())
+    for m in ["LR", "RF", "XGBoost"]:
+        dlt, p = delong(w.aki.values, w.TabPFN.values, w[m].values)
+        sp_rows.append({"analysis": an, "test": t, "comparator": m, "delta": dlt, "p": p})
+sens = sens.merge(pd.DataFrame(sp_rows).rename(columns={"comparator": "model"}), on=["analysis", "test", "model"],
+                  how="left")
+ev_t = ev.merge(df[["person_id", "t_aki_h", "aki_stage"]].rename(columns={"aki_stage": "stg"}), on="person_id")
+nw_t = nw.merge(df[["person_id", "t_aki_h", "aki_stage"]].rename(columns={"aki_stage": "stg"}), on="person_id")
+late = []
+for lab, (t, d) in {"AKI onset >48 h after ICU admission (earlier AKI excluded)": ("x", None),
+                    "AKI stage 2–3 (stage 1 excluded)": ("y", None)}.items():
+    for key, dd in [("eval", ev_t), ("NWICU", nw_t)]:
+        keep = (dd.aki == 0) | ((dd.t_aki_h > 48) if t == "x" else (dd.stg >= 2))
+        d2 = dd[keep]
+        for m in MODELS:
+            r = {"analysis": lab, "model": m, "test": key, "n_test": len(d2), "aki_test": int(d2.aki.sum()),
+                 **cal_stats(d2.aki.values, d2[m].values)}
+            if m != "TabPFN":
+                r["delta"], r["p"] = delong(d2.aki.values, d2.TabPFN.values, d2[m].values)
+            late.append(r)
+sens = pd.concat([sens, pd.DataFrame(late)], ignore_index=True)
+sens.to_csv(RES / "supp_sensitivity.csv", index=False); RV["sens"] = sens.to_dict("records")
+RV["early_aki_share"] = float((df.aki == 1).sum() and (df.t_aki_h <= 48).sum() / (df.aki == 1).sum())
+
+# (4) patients excluded for lack of creatinine after the landmark vs the analysed cohort
+nocr = pd.read_csv(HERE / "data" / "cohort_b_nocr.csv")
+ex_rows = []
+for lab, d in [("Analysed cohort", df), ("No creatinine after the landmark", nocr)]:
+    ex_rows.append({"group": lab, "n": len(d), "age": d.age.median(), "female": 1 - d.sex.mean(),
+                    "creat_umol": (d.baseline_creatinine * 88.4).median(), "bun_mmol": (d.bun * 0.357).median(),
+                    "icu_los_d": d.icu_los.median(), "icu_los_le1d": (d.icu_los <= 1).mean(),
+                    "hosp_death": d.hosp_death.fillna(0).astype(float).mean(),
+                    **{f"db_{db}": (d.dataset == db).mean() for db in DATASETS}})
+pd.DataFrame(ex_rows).to_csv(RES / "supp_excluded_nocr.csv", index=False); RV["nocr"] = ex_rows
+
+# (5) creatinine sampling frequency by database (main cohort)
+extra = pd.read_csv(HERE / "data" / "cohort_b_extra.csv")
+dfe = df.merge(extra[["person_id", "n_cr_pre", "mi_primary", "surgical", "cardiac_surgery"]], on="person_id", how="left")
+obs_d = (dfe.icu_los.clip(upper=7) - 1).clip(lower=0.25)
+dfe["cr_per_day_post"] = dfe.n_cr_post / obs_d
+samp = (dfe.groupby("dataset").agg(n=("aki", "size"), aki=("aki", "mean"), n_cr_0_24=("n_cr_pre", "median"),
+                                   n_cr_0_24_q1=("n_cr_pre", lambda s: s.quantile(.25)),
+                                   n_cr_0_24_q3=("n_cr_pre", lambda s: s.quantile(.75)),
+                                   cr_per_day=("cr_per_day_post", "median"),
+                                   cr_per_day_q1=("cr_per_day_post", lambda s: s.quantile(.25)),
+                                   cr_per_day_q3=("cr_per_day_post", lambda s: s.quantile(.75)),
+                                   icu_los=("icu_los", "median"), mi_primary=("mi_primary", "mean"),
+                                   surgical=("surgical", "mean"), cardiac_surgery=("cardiac_surgery", "mean"))
+        .reindex(DATASETS).reset_index())
+samp.to_csv(RES / "supp_sampling.csv", index=False); RV["sampling"] = samp.to_dict("records")
+
+# (6) missing predictor values in Cohort B before the complete-case exclusion
+mn, nb = flow_b["missing_n_by_db_before_exclusion"], flow_b["n_before_missing_exclusion_by_db"]
+miss = pd.DataFrame(mn); miss.loc["n stays"] = pd.Series(nb)
+miss.to_csv(RES / "supp_missing_b.csv"); RV["missing_b"] = {"n": nb, "missing": mn}
+
+# (7) Cohort A: all model variants
+RV["a_perf"] = a_perf.to_dict("records"); RV["a_cmp"] = a_cmp.to_dict("records")
+interp = RES / "interp_importance.csv"
+if interp.exists():
+    RV["importance"] = pd.read_csv(interp).to_dict("records")
+S["review"] = RV
 json.dump(S, open(RES / "summary.json", "w"), indent=1, default=float)
 
 # Figures are drawn at about their printed size (7.5 in wide, placed at 6.5 in) so that text stays legible.
@@ -249,16 +375,16 @@ box(4.5, 4.0, 4.0, 2.0, f"n={th(cb['n'])}; AKI {th(cb['aki'])} ({cb['prev']:.1%}
 box(8.8, 4.0, 4.0, 2.0, "Parameters estimated on\nthe Cohort B training set\nn=100–10,000\nprevalence 5%, 10%, 20%\n"
     "20 replicates per scenario\ntest sets of 20,000\nwith known true risk", "white")
 box(0.2, 1.7, 4.0, 1.9, "10× repeated 5-fold\ncross-validation\nTabPFN vs logistic regression,\nrandom forest, "
-    "XGBoost\n(fixed settings)", "#FFF4E5")
+    "XGBoost\n(fixed and tuned settings)", "#FFF4E5")
 box(4.5, 1.7, 4.0, 1.9, f"Training set {th(cb['split']['train']['n'])} →\nevaluation set {th(cb['split']['eval']['n'])}\n"
     f"External: NWICU (n={cb['by_db']['NWICU']['n']})\nTraining subsamples\nn=100–5,000 (20 each)\n"
     "Leave-one-database-out", "#FFF4E5")
-box(8.8, 1.7, 4.0, 1.9, "Same four models on\nevery synthetic training set\nTest: synthetic test set and\n"
-    "real Cohort B evaluation set", "#FFF4E5")
-box(0.2, 0.1, 12.6, 1.2, "Outcomes: AUC, PR-AUC, Brier score, calibration intercept and slope,\n"
-    "sensitivity, specificity and PPV at cut-offs fixed on the training data, net benefit\n"
-    "Cohort B and simulation: spline logistic regression and tuned random forest and XGBoost;\n"
-    "TabPFN v2.5 without tuning", "#F2F2F2", fs=11)
+box(8.8, 1.7, 4.0, 1.9, "Same models + correctly\nspecified LR on every\nsynthetic training set\nSecond simulation:\n"
+    "thresholds, heavy tails,\ncovariate shift", "#FFF4E5")
+box(0.2, 0.1, 12.6, 1.2, "Outcomes: AUC, PR-AUC, Brier score, calibration intercept and slope, net benefit,\n"
+    "sensitivity, specificity and PPV at cut-offs fixed on the training data\n"
+    "Cohort B and simulation: penalised logistic regression, tuned and default RF and XGBoost;\n"
+    "TabPFN-2.5 without dataset-specific weight fitting or tuning", "#F2F2F2", fs=11)
 for x in (2.2, 6.5, 10.8):
     arrow(x, 6.35, x, 6.05); arrow(x, 3.95, x, 3.65); arrow(x, 1.65, x, 1.35)
 plt.savefig(FIG / "figure1_study_design.png", dpi=300, bbox_inches="tight"); plt.close()
@@ -404,3 +530,54 @@ plt.tight_layout(h_pad=1.5); plt.savefig(FIG / "figure5_validation.png", dpi=300
 S["dca"] = S_dca
 json.dump(S, open(RES / "summary.json", "w"), indent=1, default=float)
 print("tables and figures written")
+
+# =================================================================================================================
+# Supplementary figures (review): paired AUC differences by training-set size; global explanations
+# =================================================================================================================
+fig, axs = plt.subplots(2, 1, figsize=(W_IN, 7.5), sharex=True)
+for ax, (t, title) in zip(axs, [("eval", "(a) Evaluation set"), ("NWICU", "(b) External validation (NWICU)")]):
+    for j, c in enumerate(["LR", "RF", "XGBoost", "best"]):
+        for i, n in enumerate(sizes_sub := sorted(size.n_train.unique())):
+            g = pw.loc[(t, n)]
+            cc = best_cmp[(t, n)] if c == "best" else c
+            dd = (g["TabPFN"] - g[cc]).values
+            x = i + (j - 1.5) * 0.18
+            ax.scatter(np.full(len(dd), x) + np.random.default_rng(i * 10 + j).uniform(-0.04, 0.04, len(dd)), dd, s=8,
+                       alpha=0.45, color=COLORS.get(c, "black"), marker=MARKERS.get(c, "o"))
+            ax.plot([x - 0.07, x + 0.07], [np.median(dd)] * 2, color=COLORS.get(c, "black"), lw=2.2,
+                    label=(MODEL_LABEL.get(c, "Best comparator (chosen post hoc)") if i == 0 else None))
+    ax.axhline(0, ls=":", color="0.3")
+    ax.set_ylabel("AUC difference\n(TabPFN − comparator)"); ax.set_title(title, loc="left")
+axs[1].set_xticks(range(len(sizes_sub))); axs[1].set_xticklabels([th(n) for n in sizes_sub])
+axs[1].set_xlabel("Training patients (20 subsamples per size)")
+axs[0].legend(loc="upper right", fontsize=7.5, frameon=False, ncol=2)
+plt.tight_layout(); plt.savefig(FIG / "supp_size_paired.png", dpi=300); plt.close()
+
+if interp.exists():
+    imp = pd.read_csv(RES / "interp_importance.csv"); pdp = pd.read_csv(RES / "interp_pdp.csv")
+    IM = ["LR", "XGBoost", "TabPFN"]
+    order_f = imp[imp.model == "TabPFN"].sort_values("auc_drop").feature.tolist()
+    fig = plt.figure(figsize=(W_IN, 9.6))
+    gs = fig.add_gridspec(4, 3, height_ratios=[1.3, 1, 1, 1], hspace=0.75, wspace=0.45)
+    ax = fig.add_subplot(gs[0, :])
+    for j, m in enumerate(IM):
+        g = imp[imp.model == m].set_index("feature").loc[order_f]
+        yy = np.arange(len(order_f)) + (j - 1) * 0.22
+        ax.errorbar(g.auc_drop, yy, xerr=g.sd, fmt=MARKERS[m], color=COLORS[m], ms=4, capsize=2, label=MODEL_LABEL[m])
+    ax.set_yticks(range(len(order_f))); ax.set_yticklabels([LAB.get(f, "Male sex").split(",")[0] for f in order_f],
+                                                          fontsize=8)
+    ax.axvline(0, ls=":", color="0.4"); ax.set_xlabel("Decrease in AUC when the predictor is permuted (mean ± SD)")
+    ax.set_title("(a) Permutation importance, evaluation set", loc="left"); ax.legend(fontsize=8, frameon=False)
+    for k, f in enumerate([f for f in FEATURES if f != "sex"]):
+        ax = fig.add_subplot(gs[1 + k // 3, k % 3])
+        for m in IM:
+            g = pdp[(pdp.model == m) & (pdp.feature == f)]
+            ax.plot(g.x * SI.get(f, 1), g.risk, color=COLORS[m], lw=2 if m == "TabPFN" else 1.3,
+                    ls="-" if m == "TabPFN" else "--")
+        ax.set_title(f"({'bcdefghij'[k]}) " + LAB[f].split(",")[0].replace("BUN-to-creatinine ratio (conventional units)", "BUN/creatinine ratio"),
+                     loc="left", fontsize=8.5)
+        ax.set_xlabel(LAB[f].split(", ")[-1] if "," in LAB[f] else "", fontsize=8); ax.tick_params(labelsize=7.5)
+        if k % 3 == 0:
+            ax.set_ylabel("Mean predicted risk", fontsize=8)
+    plt.savefig(FIG / "supp_interpretability.png", dpi=300, bbox_inches="tight"); plt.close()
+print("review figures written")

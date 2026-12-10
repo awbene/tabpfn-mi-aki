@@ -12,6 +12,11 @@ Design (mirrors Cohort B of the local-LLM paper):
                     every model refitted (XGBoost/RF re-tuned) on each subsample and evaluated on the same evaluation
                     set and on NWICU
   3 LODO            leave-one-database-out: train on all patients of three databases, test on the fourth
+  4 sens            sensitivity analyses requested at review: (a) patients without creatinine after the landmark
+                    counted as no AKI; (b) MI as primary diagnosis; (c) non-surgical admissions; (d) (b) and (c);
+                    (e) creatinine-only and creatinine-free predictor sets. Primary models refitted on the restricted
+                    development training data and tested on the restricted evaluation set and NWICU.
+All parts fit the primary models (common.MODELS) and the sensitivity models (common.EXTRA_MODELS).
 Output: results/b_*.csv / .json, results/b_pred_*.parquet
 """
 import json
@@ -23,13 +28,14 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from common import (FEATURES, MODELS, classification, confusion_at, cal_stats, fit_b, predict_chunked, youden_t)
+from common import (ALL_MODELS, FEATURES, MODELS, classification, confusion_at, cal_stats, fit_b, predict_chunked,
+                    youden_t)
 
 HERE = Path(__file__).resolve().parent
 RES = HERE / "results"
 SIZES = [100, 250, 500, 1000, 2000, 5000]
 N_REP = 20
-PARTS = sys.argv[1:] or ["main", "size", "lodo"]
+PARTS = sys.argv[1:] or ["main", "size", "lodo", "sens"]
 
 df = pd.read_csv(HERE / "data" / "cohort_b.csv")
 dev, ext = df[df.dataset != "NWICU"].copy(), df[df.dataset == "NWICU"].copy()
@@ -51,16 +57,17 @@ def log(msg):
 if "main" in PARTS:
     pred_ev, pred_ext, pred_cv, info = {}, {}, {}, {}
     skf = StratifiedKFold(5, shuffle=True, random_state=42)
-    for name in MODELS:
+    for name in ALL_MODELS:
         t0 = time.time()
         m, inf = fit_b(name, Xtr, ytr)
         pred_ev[name] = predict_chunked(m, ev[FEATURES].values)
         pred_ext[name] = predict_chunked(m, ext[FEATURES].values)
-        cv = np.zeros(len(ytr))
-        for a, b in skf.split(Xtr, ytr):                       # cross-validated training predictions (cut-offs)
-            mm, _ = fit_b(name, Xtr[a], ytr[a])
-            cv[b] = predict_chunked(mm, Xtr[b])
-        pred_cv[name] = cv
+        if name in MODELS:
+            cv = np.zeros(len(ytr))
+            for a, b in skf.split(Xtr, ytr):                   # cross-validated training predictions (cut-offs)
+                mm, _ = fit_b(name, Xtr[a], ytr[a])
+                cv[b] = predict_chunked(mm, Xtr[b])
+            pred_cv[name] = cv
         info[name] = {**inf, "seconds": time.time() - t0}
         log(f"main {name}: eval AUC {cal_stats(ev.aki, pred_ev[name])['auc']:.3f}, "
             f"NWICU {cal_stats(ext.aki, pred_ext[name])['auc']:.3f} ({time.time() - t0:.0f} s)")
@@ -83,11 +90,11 @@ if "size" in PARTS:
     done = {(r["n_train"], r["rep"], r["model"]) for r in rows}
     for n in SIZES:
         for rep in range(1, N_REP + 1):
-            if all((n, rep, m) in done for m in MODELS):
+            if all((n, rep, m) in done for m in ALL_MODELS):
                 continue
             seed = 1000 * n + rep
             sub, _ = train_test_split(tr, train_size=n, stratify=tr.aki, random_state=seed)
-            for name in MODELS:
+            for name in ALL_MODELS:
                 if (n, rep, name) in done:
                     continue
                 t0 = time.time()
@@ -111,7 +118,7 @@ if "lodo" in PARTS:
     rows, preds = [], []
     for held in ["MIMIC-III", "MIMIC-IV", "eICU-CRD", "NWICU"]:
         a, b = df[df.dataset != held], df[df.dataset == held]
-        for name in MODELS:
+        for name in ALL_MODELS:
             t0 = time.time()
             m, inf = fit_b(name, a[FEATURES].values, a.aki.values)
             p = predict_chunked(m, b[FEATURES].values)
@@ -124,4 +131,52 @@ if "lodo" in PARTS:
             log(f"LODO {held} {name}: AUC {rows[-1]['auc']:.3f} slope {rows[-1]['cal_slope']:.2f}")
     pd.DataFrame(rows).to_csv(RES / "b_lodo.csv", index=False)
     pd.concat(preds).to_parquet(RES / "b_pred_lodo.parquet")
+# --- 4. sensitivity analyses (review) -----------------------------------------------------------------------------
+if "sens" in PARTS:
+    extra = pd.read_csv(HERE / "data" / "cohort_b_extra.csv")
+    nocr = pd.read_csv(HERE / "data" / "cohort_b_nocr.csv")
+    # patients without post-landmark creatinine: development ones split 80/20 like the main cohort, NWICU external
+    nd, nx = nocr[nocr.dataset != "NWICU"], nocr[nocr.dataset == "NWICU"]
+    ntr, nev = train_test_split(nd, test_size=0.2, stratify=nd.dataset, random_state=42)
+    fl = lambda d: d.merge(extra, on=["person_id", "icu_stay_id"], how="left")
+    trf, evf, exf = fl(tr), fl(ev), fl(ext)
+    CR_ONLY = ["baseline_creatinine", "admit_creatinine"]
+    NO_CR = [f for f in FEATURES if f not in ("baseline_creatinine", "admit_creatinine", "bun_creat_ratio")]
+    analyses = {
+        "no post-landmark creatinine counted as no AKI": (pd.concat([tr, ntr]), pd.concat([ev, nev]),
+                                                          pd.concat([ext, nx]), FEATURES),
+        "MI as primary diagnosis": (trf[trf.mi_primary == 1], evf[evf.mi_primary == 1], exf[exf.mi_primary == 1],
+                                    FEATURES),
+        "non-surgical admissions": (trf[trf.surgical == 0], evf[evf.surgical == 0], exf[exf.surgical == 0], FEATURES),
+        "MI as primary diagnosis, non-surgical": (trf[(trf.mi_primary == 1) & (trf.surgical == 0)],
+                                                  evf[(evf.mi_primary == 1) & (evf.surgical == 0)],
+                                                  exf[(exf.mi_primary == 1) & (exf.surgical == 0)], FEATURES),
+        "creatinine predictors only": (tr, ev, ext, CR_ONLY),
+        "without creatinine predictors": (tr, ev, ext, NO_CR)}
+    rows, preds = [], []
+    for lab, (a, b, c, feats) in analyses.items():
+        for name in MODELS:
+            if name == "LR" and feats != FEATURES:             # LR helper expects the full predictor set
+                from sklearn.linear_model import LogisticRegressionCV
+                from sklearn.pipeline import make_pipeline
+                from sklearn.preprocessing import FunctionTransformer, StandardScaler
+                from common import CS, _cv_folds
+                m = make_pipeline(FunctionTransformer(np.log1p), StandardScaler(),
+                                  LogisticRegressionCV(Cs=CS, cv=_cv_folds(a.aki.values), scoring="neg_log_loss",
+                                                       max_iter=5000)).fit(a[feats].values, a.aki.values)
+            else:
+                m, _ = fit_b(name, a[feats].values, a.aki.values)
+            for test, d in [("eval", b), ("NWICU", c)]:
+                if d.aki.nunique() < 2:
+                    continue
+                p = predict_chunked(m, d[feats].values)
+                rows.append({"analysis": lab, "model": name, "test": test, "n_train": len(a),
+                             "aki_train": int(a.aki.sum()), "n_test": len(d), "aki_test": int(d.aki.sum()),
+                             **cal_stats(d.aki.values, p)})
+                preds.append(pd.DataFrame({"analysis": lab, "model": name, "test": test,
+                                           "person_id": d.person_id.values, "aki": d.aki.values, "p": p}))
+            log(f"sens {lab} {name}: " + ", ".join(f"{r['test']} {r['auc']:.3f}" for r in rows[-2:]
+                                                   if r["model"] == name and r["analysis"] == lab))
+    pd.DataFrame(rows).to_csv(RES / "b_sens.csv", index=False)
+    pd.concat(preds).to_parquet(RES / "b_pred_sens.parquet")
 log("done")
