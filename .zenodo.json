@@ -2,10 +2,10 @@
   "title": "TabPFN versus conventional machine learning for predicting acute kidney injury after myocardial infarction: analysis code",
   "upload_type": "software",
   "license": "MIT",
-  "description": "Analysis code for Zeiss N, Füller D, Safi W, Sasko B, Ritter O, Patschan D, Marahrens B. Tabular Foundation Model versus Conventional Machine Learning for Predicting Acute Kidney Injury after Myocardial Infarction across Training-Set Sizes: A Multicohort and Simulation Study (European Heart Journal - Digital Health, submitted): cohort construction from four ICU databases harmonised with reprodICU, TabPFN-2.5 and comparator models, training-set size and leave-one-database-out analyses, semi-synthetic simulation and all statistical analyses. Code only; no patient data.",
+  "description": "Analysis code for Zeiß N, Füller D, Safi W, Sasko B, Ritter O, Patschan D, Marahrens B. Tabular Foundation Model versus Conventional Machine Learning for Predicting Acute Kidney Injury after Myocardial Infarction across Training-Set Sizes: A Multicohort and Simulation Study (European Heart Journal - Digital Health, submitted): cohort construction from four ICU databases harmonised with reprodICU, TabPFN-2.5 and comparator models, training-set size and leave-one-database-out analyses, semi-synthetic simulation and all statistical analyses. Code only; no patient data.",
   "creators": [
     {
-      "name": "Zeiss, Noa",
+      "name": "Zeiß, Noa",
       "affiliation": "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
     },
     {

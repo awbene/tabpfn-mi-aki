@@ -2,7 +2,7 @@
 
 Analysis code for:
 
-> Zeiss N, Füller D, Safi W, Sasko B, Ritter O, Patschan D, Marahrens B. *Tabular Foundation Model versus Conventional
+> Zeiß N, Füller D, Safi W, Sasko B, Ritter O, Patschan D, Marahrens B. *Tabular Foundation Model versus Conventional
 > Machine Learning for Predicting Acute Kidney Injury after Myocardial Infarction across Training-Set Sizes: A
 > Multicohort and Simulation Study.* European Heart Journal – Digital Health (submitted).
 

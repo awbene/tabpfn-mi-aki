@@ -5,7 +5,7 @@ type: software
 license: MIT
 repository-code: "https://github.com/awbene/tabpfn-mi-aki"
 authors:
-  - family-names: "Zeiss"
+  - family-names: "Zeiß"
     given-names: "Noa"
     affiliation: "University Clinics Brandenburg, Internal Medicine 1, Brandenburg, Germany"
   - family-names: "Füller"
