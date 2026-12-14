@@ -76,4 +76,4 @@ located via the environment variable `TABPFN_SYNTHETIC_CKPT` (default: the tabpf
 
 ## How to cite
 
-Please cite the article above. To cite this code, use the archived release on Zenodo (DOI will be added at release).
+Please cite the article above. To cite this code, use the archived release on Zenodo: [doi:10.5281/zenodo.25198413](https://doi.org/10.5281/zenodo.25198413) (concept DOI, resolves to the latest version).

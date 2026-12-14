@@ -4,6 +4,7 @@ title: "TabPFN versus conventional machine learning for predicting acute kidney 
 type: software
 license: MIT
 version: "1.0.0"
+doi: "10.5281/zenodo.25198413"
 date-released: "2026-12-14"
 repository-code: "https://github.com/awbene/tabpfn-mi-aki"
 authors:
