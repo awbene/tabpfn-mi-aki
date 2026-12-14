@@ -6,16 +6,19 @@ Analysis code for:
 > Machine Learning for Predicting Acute Kidney Injury after Myocardial Infarction across Training-Set Sizes: A
 > Multicohort and Simulation Study.* European Heart Journal – Digital Health (submitted).
 
-The tabular foundation model TabPFN-2.5, used without training or tuning, was compared with spline logistic
-regression, tuned random forest and tuned XGBoost for predicting acute kidney injury (AKI) after myocardial infarction
-(MI) in three settings:
+The tabular foundation model TabPFN-2.5, used without dataset-specific weight fitting or hyperparameter tuning, was
+compared with penalised logistic regression (cross-validated penalty, complexity scaled to the number of events) and
+tuned and default random forest and XGBoost for predicting acute kidney injury (AKI) after myocardial infarction (MI)
+in three settings:
 
 * **Cohort A**: a single-centre hospital cohort (University Hospital Brandenburg an der Havel; 39 admission variables; 10 × 5-fold
   cross-validation);
 * **Cohort B**: patients with MI in four ICU databases harmonised with [reprodICU](https://github.com/CUB-CORR/reprodICU)
   (MIMIC-III, MIMIC-IV, eICU-CRD for development; NWICU as external hospital), with training sets of 100 to 9,577
   patients and leave-one-database-out validation;
-* a **semi-synthetic simulation** with known true risk (training sizes 100–10,000; AKI prevalence 5%, 10%, 20%).
+* two **semi-synthetic simulations** with known true risk: a main simulation (training sizes 100–10,000; AKI prevalence
+  5%, 10%, 20%; including a correctly specified logistic regression as reference) and a second simulation with
+  threshold effects, heavy-tailed predictors and covariate shift.
 
 All analyses ran on one workstation with an 8-GB consumer GPU. No patient data were sent to external services.
 
@@ -60,8 +63,16 @@ export COHORT_A_FILE=/path/to/cohort_a.xlsx     # optional: Cohort A is not publ
 bash run_all.sh
 ```
 
-Without Cohort A, scripts 01–03 reproduce all Cohort B and simulation results; `05_tables_figures.py` and
+Without Cohort A, scripts 01–03 and 07 reproduce all Cohort B and simulation results; `05_tables_figures.py` and
 `06_graphical_abstract.py` also need the Cohort A results.
+
+## Licences
+
+The code is released under the MIT licence (`LICENSE`). The TabPFN-2.5 model weights are **not** part of this
+repository; they are downloaded by the `tabpfn` package and are subject to the non-commercial TABPFN-2.5 License of
+Prior Labs, which permits research and evaluation but not production or commercial use without a separate licence.
+The synthetic-only checkpoint used as a sensitivity analysis (`tabpfn-v2.5-classifier-v2.5_default-2.ckpt`) is
+located via the environment variable `TABPFN_SYNTHETIC_CKPT` (default: the tabpfn cache folder).
 
 ## How to cite
 
