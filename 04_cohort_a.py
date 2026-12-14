@@ -1,5 +1,5 @@
 """
-Cohort A: single-centre MI cohort (University Clinics Brandenburg), 39 admission variables.
+Cohort A: single-centre MI cohort (University Hospital Brandenburg an der Havel), 39 admission variables.
 
 Input file (Excel export of the study database, header in row 3; not public): environment variable COHORT_A_FILE.
 Validation: stratified 5-fold cross-validation repeated 10 times (different splits); each patient's prediction is

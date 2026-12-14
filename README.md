@@ -10,7 +10,7 @@ The tabular foundation model TabPFN-2.5, used without training or tuning, was co
 regression, tuned random forest and tuned XGBoost for predicting acute kidney injury (AKI) after myocardial infarction
 (MI) in three settings:
 
-* **Cohort A**: a single-centre hospital cohort (University Clinics Brandenburg; 39 admission variables; 10 × 5-fold
+* **Cohort A**: a single-centre hospital cohort (University Hospital Brandenburg an der Havel; 39 admission variables; 10 × 5-fold
   cross-validation);
 * **Cohort B**: patients with MI in four ICU databases harmonised with [reprodICU](https://github.com/CUB-CORR/reprodICU)
   (MIMIC-III, MIMIC-IV, eICU-CRD for development; NWICU as external hospital), with training sets of 100 to 9,577
