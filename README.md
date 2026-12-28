@@ -28,8 +28,8 @@ All analyses ran on one workstation with an 8-GB consumer GPU. No patient data w
   Deidentified data are available from the corresponding author on reasonable request, subject to approval.
 * **Cohort B** is derived from MIMIC-III v1.4, MIMIC-IV v3.1, eICU-CRD v2.0 and NWICU v0.1.0, available to
   credentialed users on [PhysioNet](https://physionet.org). The derived cohort (predictors, outcomes, database and data
-  split of each patient) will be deposited on PhysioNet under the PhysioNet Credentialed Health Data License; the link
-  will be added here once available.
+  split of each patient) has been submitted to PhysioNet for release under the PhysioNet Credentialed Health Data
+  License; the link will be added here once it is published.
 
 The repository contains code only; `.gitignore` excludes data, results and figures.
 
