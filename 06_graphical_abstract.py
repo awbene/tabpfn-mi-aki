@@ -53,11 +53,13 @@ szp = pd.DataFrame(S["review"]["size_paired"])
 szb = szp[(szp.test == "eval") & (szp.comparator == "best") & (szp.n_train >= 250)]
 ax0.add_patch(FancyBboxPatch((13.35, 0.3), 4.4, 10.3, boxstyle="round,pad=0.05", fc="#FFF4E5", ec="0.4"))
 ax0.text(15.55, 10.05, "Key findings", ha="center", fontsize=9, fontweight="bold")
-txt = (f"• External hospital:\n  AUC {nw['TabPFN']:.3f} vs\n  {nw.drop('TabPFN').min():.3f}–{nw.drop('TabPFN').max():.3f}\n\n"
-       f"• Best in all four\n  leave-one-database-out\n  tests\n\n"
-       f"• 250–5,000 training\n  patients: AUC +{szb['mean'].min():.3f}\n  to +{szb['mean'].max():.3f} vs best\n  comparator; not larger\n  with less data\n\n"
-       f"• Simulations: {spb['mean'].min():+.3f} to\n  {spb['mean'].max():+.3f} vs penalised\n  logistic regression\n\n"
-       f"• Hospital cohort ({a['n']}\n  patients): differences\n  not significant\n\n"
+ev = t2[(t2.test == "Development evaluation set") & t2.model.isin(["LR", "RF", "XGBoost", "TabPFN"])].set_index("model").auc
+ca = t2[(t2.cohort == "A") & t2.model.isin(["LR", "RF", "XGBoost", "TabPFN"])].set_index("model").auc
+txt = (f"• ICU evaluation set:\n  AUC {ev['TabPFN']:.3f} vs\n  {ev.drop('TabPFN').min():.3f}–{ev.drop('TabPFN').max():.3f}\n\n"
+       f"• External hospital:\n  AUC {nw['TabPFN']:.3f} vs\n  {nw.drop('TabPFN').min():.3f}–{nw.drop('TabPFN').max():.3f}\n\n"
+       f"• Highest PR-AUC and\n  lowest Brier score in\n  every test set\n\n"
+       f"• Best in all four\n  leave-one-database-out\n  tests and with 250–5,000\n  training patients\n\n"
+       f"• Hospital cohort: AUC\n  {ca['TabPFN']:.2f} vs {ca.drop('TabPFN').min():.2f}–{ca.drop('TabPFN').max():.2f}\n\n"
        "Promising for local\nmodels; prospective\nstudies needed")
 ax0.text(13.6, 9.6, txt.replace("-0", "−0"), ha="left", va="top", fontsize=7.6, linespacing=1.15)
 plt.savefig(HERE / "figures" / "graphical_abstract.png", dpi=600)

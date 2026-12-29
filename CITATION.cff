@@ -3,9 +3,9 @@ message: "If you use this code, please cite the article and the archived softwar
 title: "TabPFN versus conventional machine learning for predicting acute kidney injury after myocardial infarction: analysis code"
 type: software
 license: MIT
-version: "1.0.1"
+version: "1.0.2"
 doi: "10.5281/zenodo.25198413"
-date-released: "2026-12-28"
+date-released: "2026-12-29"
 repository-code: "https://github.com/awbene/tabpfn-mi-aki"
 authors:
   - family-names: "Zeiß"
